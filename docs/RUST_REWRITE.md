@@ -39,6 +39,8 @@ The Rust code reads and writes exactly the files the C# launcher produces:
 * **Traits at the edges.** `Transport` (HTTP), `CommandRunner` (child processes), `ChunkSource`
   (downloads) and `ProgressSink` keep the logic testable: the test suite runs the full launch,
   install and refresh pipelines against scripted doubles on Linux and Windows.
+* **Catalogue refresh is additive.** `refresh` merges the GDK links and the Store build list;
+  an existing row is never re-pointed, and a Store outage is a warning rather than a failure.
 * **Strict GDK handling.** A GDK version is only launchable when the catalogue records the exact
   required package and a resource whose *file name is that identity* exists. Installs are verified
   against the package Windows reports before `metadata.json` is written; conflicting discoveries
@@ -50,7 +52,7 @@ The Rust code reads and writes exactly the files the C# launcher produces:
 ## Verification
 
 The crate builds warning-free with `rustc 1.88`: `cargo build --all-targets --release`,
-`cargo test --all-targets` (181 unit tests + 3 end-to-end tests), `cargo clippy --all-targets --
+`cargo test --all-targets` (183 unit tests + 3 end-to-end tests), `cargo clippy --all-targets --
 -D warnings` and `cargo fmt --all -- --check` all pass locally, and the release binary answers
 `--version`, `--help`, `status` and `paths`.
 
