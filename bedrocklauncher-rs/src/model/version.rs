@@ -361,7 +361,7 @@ mod tests {
             older.compare_newest_first(&newer),
             std::cmp::Ordering::Greater
         );
-        let mut list = vec![older, newer];
+        let mut list = [older, newer];
         list.sort_by(|a, b| a.compare_newest_first(b));
         assert_eq!(list[0].name, "1.10.0.0");
     }
