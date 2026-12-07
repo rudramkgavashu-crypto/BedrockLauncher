@@ -44,6 +44,10 @@ pub enum Command {
         installation: Option<String>,
         editor: bool,
     },
+    /// Downloads the package of a version into `<data>/downloads` without installing it.
+    Download {
+        version: String,
+    },
     Status,
     Profiles,
     Refresh,
@@ -106,6 +110,7 @@ pub fn help_text() -> String {
          Commands:\n\
            list [--releases|--betas|--previews]   List known Minecraft versions\n\
            install <version>                      Download and install a version\n\
+           download <version>                     Download the package into <data>/downloads\n\
            launch [<profile> <installation>]      Launch the game\n\
            profiles                               Show profiles and installations\n\
            status                                 Show a short overview\n\
@@ -237,6 +242,14 @@ impl Cli {
                     version: version.clone(),
                     profile: rest.get(1).cloned(),
                     installation: rest.get(2).cloned(),
+                }))
+            }
+            "download" => {
+                let version = rest
+                    .first()
+                    .ok_or_else(|| "download needs a version (see 'list')".to_owned())?;
+                Ok(Some(Command::Download {
+                    version: version.clone(),
                 }))
             }
             "launch" => Ok(Some(Command::Launch {

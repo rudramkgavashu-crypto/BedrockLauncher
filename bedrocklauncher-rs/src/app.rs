@@ -375,12 +375,42 @@ impl<'a> App<'a> {
         let transport = self
             .transport
             .ok_or_else(|| Error::network("this session has no network transport"))?;
-        let url = crate::launcher::versions::gdk_links_url();
-        let report = self
-            .versions
-            .refresh_gdk_links(transport, &self.cache, url)?;
+        let mut report = self.versions.refresh_gdk_links(
+            transport,
+            &self.cache,
+            crate::launcher::versions::gdk_links_url(),
+        )?;
+
+        // The Store list is a bonus: an outage there must not lose the GDK refresh.
+        if self.settings.fetch_versions_from_store {
+            match self.refresh_store_catalog(transport) {
+                Ok(added) => report.store_added = added,
+                Err(error) => {
+                    crate::log::warn(format!(
+                        "the Store catalogue could not be refreshed: {error}"
+                    ));
+                    report.warnings.push(error.to_string());
+                }
+            }
+        }
         crate::log::info(report.describe());
         Ok(report)
+    }
+
+    /// Fetches the Store catalogue and merges the UWP builds it lists.
+    fn refresh_store_catalog(&mut self, transport: &dyn Transport) -> Result<usize> {
+        let url = crate::net::STORE_CATALOG_URL;
+        let (document, _offline) = self.cache.fetch(transport, url)?;
+        let json = crate::util::json::Json::parse(&document.body)?;
+        let mut added = 0;
+        for version_type in [VersionType::Release, VersionType::Preview] {
+            let catalog = crate::net::sources::StoreCatalog::parse(&json, version_type);
+            added += self.versions.merge_store_discoveries(catalog.entries);
+        }
+        if added > 0 {
+            self.versions.save_store()?;
+        }
+        Ok(added)
     }
 
     /// Downloads through the transport into a file, for the CLI.

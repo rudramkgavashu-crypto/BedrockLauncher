@@ -350,6 +350,71 @@ pub fn package_version_for(version: &str) -> Option<VersionNumber> {
     ]))
 }
 
+/// The Store catalogue document: an object with `Packages`/`packages` entries, each carrying a
+/// moniker like `Microsoft.MinecraftUWP_1.21.120.4.0_x64__8wekyb3d8bbwe` and an architecture.
+///
+/// Both the `rg-adguard` "GetFiles" response and hand-written catalogues use this shape, which is
+/// why it is accepted loosely: any object that has a moniker (or a `PackageMoniker`) is a row.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct StoreCatalog {
+    pub entries: Vec<CatalogEntry>,
+    pub rejected: Vec<String>,
+}
+
+impl StoreCatalog {
+    pub fn parse(json: &Json, version_type: VersionType) -> StoreCatalog {
+        let mut catalog = StoreCatalog::default();
+        let rows = json
+            .get_ignore_case("Packages")
+            .or_else(|| json.get_ignore_case("packages"))
+            .or_else(|| json.get_ignore_case("Files"))
+            .map(Json::as_array)
+            .unwrap_or(&[]);
+
+        for row in rows {
+            let moniker = [
+                "PackageMoniker",
+                "moniker",
+                "packageMoniker",
+                "Name",
+                "name",
+            ]
+            .iter()
+            .find_map(|key| row.get_ignore_case(key).and_then(Json::as_str))
+            .unwrap_or("");
+            // Only the two Minecraft package families are store builds the launcher can install.
+            let family = version_type.identity_name();
+            if moniker.is_empty() || !moniker.starts_with(family) {
+                continue;
+            }
+            let architecture = row
+                .get_ignore_case("Architecture")
+                .or_else(|| row.get_ignore_case("architecture"))
+                .and_then(Json::as_str);
+            let entry = match crate::launcher::versions::store_entry_from_moniker(
+                moniker,
+                moniker,
+                version_type,
+            ) {
+                Ok(mut entry) => {
+                    if let Some(architecture) = architecture {
+                        entry.architecture = architecture.trim().to_ascii_lowercase();
+                    }
+                    entry
+                }
+                Err(error) => {
+                    catalog
+                        .rejected
+                        .push(format!("Store {moniker} skipped: {error}"));
+                    continue;
+                }
+            };
+            catalog.entries.push(entry);
+        }
+        catalog
+    }
+}
+
 /// Extracts the useful parts of the Microsoft Store product description (title and the
 /// package family names it lists), used for the store version lookup.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

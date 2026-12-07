@@ -51,21 +51,31 @@ impl CatalogSource {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct RefreshReport {
     pub fetched: Vec<String>,
+    /// GDK rows added or extended.
     pub added: usize,
+    /// UWP rows discovered in the Store catalogue.
+    pub store_added: usize,
     pub skipped: usize,
     pub rejections: Vec<String>,
+    /// Non-fatal problems (e.g. a Store outage while the GDK refresh worked).
+    pub warnings: Vec<String>,
     pub offline: bool,
 }
 
 impl RefreshReport {
     pub fn describe(&self) -> String {
         let mode = if self.offline { "cached" } else { "live" };
-        format!(
-            "Version list refreshed from the {} catalogues: {} added, {} rejected",
+        let mut text = format!(
+            "Version list refreshed from the {} catalogues: {} GDK added, {} store builds added, {} rejected",
             mode,
             self.added,
+            self.store_added,
             self.rejections.len()
-        )
+        );
+        for warning in &self.warnings {
+            text.push_str(&format!("\n  warning: {warning}"));
+        }
+        text
     }
 }
 
@@ -305,6 +315,38 @@ impl VersionService {
         added
     }
 
+    /// Merges UWP discoveries (from the Store catalogue) into `winstore_versions.json`.
+    ///
+    /// Discovery and the download service are separate in the original launcher: this only
+    /// records *which builds exist*. An existing row is never re-pointed, so a refreshed
+    /// catalogue cannot break an installation.
+    pub fn merge_store_discoveries(&mut self, entries: Vec<CatalogEntry>) -> usize {
+        let mut added = 0;
+        for entry in entries {
+            if entry.package_type != PackageType::Uwp {
+                continue;
+            }
+            if self.store.insert(entry) {
+                added += 1;
+            }
+        }
+        if added > 0 {
+            self.rebuild();
+        }
+        added
+    }
+
+    /// Adds a GDK row directly (tests and the import flow).
+    pub fn insert_gdk_for_test(&mut self, entry: CatalogEntry) {
+        self.gdk.insert(entry);
+        self.rebuild();
+    }
+
+    /// Store rows (`winstore_versions.json`), newest first.
+    pub fn store_entries(&self) -> Vec<CatalogEntry> {
+        self.store.entries().to_vec()
+    }
+
     pub fn save_store(&self) -> Result<()> {
         fs::write_atomic(
             self.paths.winstore_versions_file(),
@@ -458,6 +500,44 @@ mod tests {
     }
 
     #[test]
+    fn store_discoveries_are_merged_without_repointing() {
+        let (mut service, root) = service("store-merge");
+        let release = crate::util::json::Json::parse(
+            r#"{"Files":[
+                {"PackageMoniker":"Microsoft.MinecraftUWP_1.21.50.1_x64__8wekyb3d8bbwe","Architecture":"x64"},
+                {"PackageMoniker":"Microsoft.MinecraftWindowsBeta_1.21.60.20_x64__8wekyb3d8bbwe","Architecture":"x64"},
+                {"PackageMoniker":"Something.Else_1.0.0.0_x64__abc","Architecture":"x64"},
+                {"Name":"junk"}
+            ]}"#,
+        )
+        .unwrap();
+        // A Release pass only takes the UWP family; the preview build needs the Preview pass.
+        let catalog = crate::net::sources::StoreCatalog::parse(&release, VersionType::Release);
+        assert_eq!(catalog.entries.len(), 1);
+        let preview = crate::net::sources::StoreCatalog::parse(&release, VersionType::Preview);
+        assert_eq!(preview.entries.len(), 1);
+        assert_eq!(preview.entries[0].version, "1.21.60.20");
+        let catalog = {
+            let mut all = catalog;
+            all.entries.extend(preview.entries);
+            all
+        };
+        assert_eq!(service.merge_store_discoveries(catalog.entries), 2);
+        assert_eq!(service.merge_store_discoveries(Vec::new()), 0);
+        assert_eq!(service.store_entries().len(), 2);
+
+        // A GDK row with the same uuid wins in the merged view, and re-merging never duplicates.
+        let mut gdk_entry = CatalogEntry::for_uwp("1.21.50.1", "same", VersionType::Release, "x64");
+        gdk_entry.package_type = PackageType::Gdk;
+        service.insert_gdk_for_test(gdk_entry);
+        let again = crate::net::sources::StoreCatalog::parse(&release, VersionType::Release);
+        assert_eq!(service.merge_store_discoveries(again.entries), 0);
+        service.save_store().unwrap();
+        assert!(root.join("data").join("winstore_versions.json").exists());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
     fn latest_and_sentinels_resolve() {
         let (mut service, root) = service("latest");
         service.add_store_versions(vec![
@@ -494,7 +574,11 @@ mod tests {
         let report = service.refresh_gdk_links(&transport, &cache, url).unwrap();
         assert_eq!(report.added, 1);
         assert!(!report.offline);
-        assert!(report.describe().contains("1 added"));
+        assert!(
+            report.describe().contains("1 GDK added"),
+            "{}",
+            report.describe()
+        );
         assert_eq!(service.downloadable_gdk().len(), 1);
         assert!(service.paths().gdk_links_file().exists());
 

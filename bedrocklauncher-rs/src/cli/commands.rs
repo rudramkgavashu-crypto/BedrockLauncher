@@ -265,6 +265,7 @@ fn execute(cli: &Cli, context: &Context<'_>, command: &Command) -> Result<Comman
             profile.as_deref(),
             installation.as_deref(),
         ),
+        Command::Download { version } => download_package(cli, context, version),
         Command::Launch {
             profile,
             installation,
@@ -391,12 +392,9 @@ fn install(
     let mut output = CommandOutput::new();
 
     // Store CDN links carry an opaque file id, so a store build is installed from an archive the
-    // user (or a previous `download` run) placed in `downloads/`; the built-in ZIP reader unpacks it.
-    let archive = app
-        .paths()
-        .data_root()
-        .join("downloads")
-        .join(format!("{}-{}.appx", version.name, version.architecture));
+    // user (or `bedrocklauncher download <version>`) placed in `downloads/`; the built-in ZIP
+    // reader unpacks it.
+    let archive = package_destination(app.paths(), &version);
     let unpacked = if archive.is_file() {
         Some(manager.install_archive(&version, &archive)?)
     } else {
@@ -446,6 +444,52 @@ fn install(
     }
     app.save()?;
     Ok(output)
+}
+
+/// Destination of a version's package inside `<data>/downloads`.
+fn package_destination(paths: &LauncherPaths, version: &Version) -> PathBuf {
+    let downloads = paths.data_root().join("downloads");
+    if let Some(relative) = crate::launcher::expected_package_file(version) {
+        // GDK packages keep their identity in the file name, which is what `install` looks for.
+        return downloads.join(relative);
+    }
+    downloads.join(format!("{}-{}.appx", version.name, version.architecture))
+}
+
+/// `download <version>`: fetches the package into `<data>/downloads` so `install` can unpack it.
+fn download_package(cli: &Cli, context: &Context<'_>, requested: &str) -> Result<CommandOutput> {
+    if cli.offline {
+        return Err(Error::network("cannot download while --offline is set"));
+    }
+    let app = context.open_app(cli)?;
+    let version = resolve_version(&app, requested)?;
+    let destination = package_destination(app.paths(), &version);
+
+    if version.is_gdk() {
+        let url = crate::launcher::choose_gdk_source(app.versions(), &version)?.to_owned();
+        let bytes = app.download_url(&url, &destination)?;
+        return Ok(CommandOutput::new()
+            .line(format!(
+                "Downloaded Minecraft {} ({} MB) into {}",
+                version.name,
+                bytes as f64 / (1024.0 * 1024.0),
+                destination.display()
+            ))
+            .line(format!(
+                "Now run 'bedrocklauncher install {}'.",
+                version.name
+            )));
+    }
+
+    // Store builds: the CDN link carries an opaque file id that only the Store service knows, so
+    // the archive has to be obtained elsewhere and dropped into `downloads/`.
+    Err(Error::state(format!(
+        "Minecraft {} is a Store build and has no downloadable link in the catalogue.\n\
+         Put the .appx archive in {} and run 'bedrocklauncher install {}'.",
+        version.name,
+        destination.display(),
+        version.name
+    )))
 }
 
 fn launch(
@@ -539,6 +583,49 @@ mod tests {
     }
 
     #[test]
+    fn download_fetches_gdk_packages_and_explains_store_builds() {
+        let root = scratch("download");
+        let runner = ScriptedRunner::new();
+        let transport = ScriptedTransport::new();
+        let url = "http://assets1.xboxlive.com/dlp/x/Microsoft.MinecraftUWP_1.21.12004.0_x64__8wekyb3d8bbwe.msixvc";
+        transport.ok(
+            crate::launcher::versions::gdk_links_url(),
+            format!(r#"{{"release":{{"1.21.120.4":["{url}"]}}}}"#),
+        );
+        transport.ok(url, vec![7u8; 2048]);
+        let context = Context::new(&root, &runner, Some(&transport));
+        let data = root.join("data");
+        assert_eq!(run(&cli(&["refresh"], &data), &context).code, 0);
+
+        // A GDK build is fetched into downloads/ under its identity.
+        let output = run(&cli(&["download", "1.21.120.4"], &data), &context);
+        assert_eq!(output.code, 0, "{}", output.error_text());
+        let package = data
+            .join("downloads")
+            .join("Microsoft.MinecraftUWP_1.21.12004.0_x64__8wekyb3d8bbwe.msixvc");
+        assert!(package.is_file());
+        assert_eq!(std::fs::read(&package).unwrap().len(), 2048);
+
+        // A Store build has no link in the catalogue, and the message says what to do.
+        std::fs::write(
+            data.join("winstore_versions.json"),
+            r#"[["1.21.50.1","uwp-1",0,"x64",0]]"#,
+        )
+        .unwrap();
+        let store = run(&cli(&["download", "1.21.50.1"], &data), &context);
+        assert_eq!(store.code, 1);
+        assert!(store.error_text().contains("1.21.50.1-x64.appx"));
+
+        // --offline refuses before touching the network.
+        let mut offline = cli(&["download", "1.21.120.4"], &data);
+        offline.offline = true;
+        let refused = run(&offline, &context);
+        assert_eq!(refused.code, 1);
+        assert!(refused.error_text().contains("offline"));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
     fn help_and_version() {
         let root = scratch("help");
         let runner = ScriptedRunner::new();
@@ -616,7 +703,7 @@ mod tests {
         let data = root.join("data");
         let output = run(&cli(&["refresh"], &data), &context);
         assert_eq!(output.code, 0, "{}", output.error_text());
-        assert!(output.text().contains("1 added"));
+        assert!(output.text().contains("1 GDK added"), "{}", output.text());
         assert!(data.join("gdk_versions.json").exists());
 
         let mut offline = cli(&["refresh"], &data);

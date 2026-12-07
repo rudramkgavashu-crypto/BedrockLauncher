@@ -48,10 +48,11 @@ The suite is offline by design: HTTP and child processes sit behind the `Transpo
 ```
 bedrocklauncher list [--releases|--betas|--previews]   List known versions
 bedrocklauncher install <version>                      Install a version
+bedrocklauncher download <version>                     Fetch its package into <data>/downloads
 bedrocklauncher launch [<profile> <installation>]      Launch the game
 bedrocklauncher profiles                               Show profiles and installations
 bedrocklauncher status                                 Short overview
-bedrocklauncher refresh                                Refresh the GDK catalogue
+bedrocklauncher refresh                                Refresh the GDK and Store catalogues
 bedrocklauncher cache [--clear]                        Inspect or clear the download cache
 bedrocklauncher paths                                  Print the folders in use
 ```
@@ -62,6 +63,20 @@ Start-up switches from the original launcher are still accepted: `--console`, `-
 The binary is a console application: it prints its result and exits with `0` (success) or `1`
 (failure), `2` for a bad command line. Run it from a shortcut with `--nowindow --launch ...` to
 start a game without typing anything.
+
+## Installing a build
+
+* **GDK builds** (1.21.120 and newer) carry their exact package in the catalogue, so
+  `install <version>` downloads the `.msixvc` and hands it to Windows, then verifies the identity
+  Windows reports before writing `metadata.json`.
+* **Store builds** (older UWP releases) live on a CDN whose file id is only known to the Store
+  service. `download <version>` says so explicitly; put the `.appx` archive in
+  `<data>/downloads/<version>-<arch>.appx` (or the unpacked package in
+  `<data>/downloads/<version>-<arch>-unpacked/`) and run `install` again. The archive is unpacked
+  by the launcher's own ZIP reader.
+
+`refresh` fetches the GDK links and, while `FetchVersionsFromMicrosoftStore` is on, the Store
+catalogue too; a Store outage is reported as a warning and does not undo the GDK refresh.
 
 ## How launching works
 
