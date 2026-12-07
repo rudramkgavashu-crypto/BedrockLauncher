@@ -140,10 +140,31 @@ impl<'a> PackageManager<'a> {
         Ok(report)
     }
 
+    /// Installs a UWP build from an archive that is already on disk (the `.appx` kept in
+    /// `<data>/downloads`).
+    pub fn install_archive(&self, version: &Version, archive: &Path) -> Result<InstallReport> {
+        if version.package_type != PackageType::Uwp {
+            return Err(Error::invalid("install_archive needs a UWP version"));
+        }
+        if !archive.is_file() {
+            return Err(Error::not_found(format!(
+                "{} does not exist",
+                archive.display()
+            )));
+        }
+        let directory = self.version_directory(version);
+        fs::create_dir_all(&directory)?;
+        if has_playable_files(&directory, version) {
+            let mut report = InstallReport::new(version, directory);
+            report.step("already installed", StepState::Done);
+            return Ok(report);
+        }
+        self.unpack_into(archive, &directory, version)
+    }
+
     /// Installs a version whose files are already in `source_directory` (an unpacked package,
     /// e.g. produced by the archiver or placed there by the user). This is the path the CLI takes,
-    /// and the one tests exercise: the core ships without a zip implementation, so unpacking an
-    /// archive is a separate, explicit step.
+    /// and the one tests exercise.
     pub fn install_from_directory(
         &self,
         version: &Version,
@@ -157,21 +178,31 @@ impl<'a> PackageManager<'a> {
         }
         let directory = self.version_directory(version);
         let mut report = InstallReport::new(version, directory.clone());
+        // Copying onto itself (the staged folder is the version folder) must not recurse.
+        let same = directory.exists()
+            && source_directory
+                .canonicalize()
+                .ok()
+                .zip(directory.canonicalize().ok())
+                .map(|(left, right)| left == right)
+                .unwrap_or(false);
         report.step("prepare folder", StepState::Running);
         fs::create_dir_all(&directory)?;
-        copy_directory(source_directory, &directory)?;
+        if !same {
+            copy_directory(source_directory, &directory)?;
+        }
         report.step("prepare folder", StepState::Done);
         self.finish_uwp_install(version, &directory, &mut report)?;
         Ok(report)
     }
 
-    /// Unpacks `archive` into the version folder with the platform archiver and verifies the
-    /// result.
+    /// Unpacks `archive` into the version folder and verifies the result.
     fn unpack_into(&self, archive: &Path, directory: &Path, version: &Version) -> Result<InstallReport> {
         let mut report = InstallReport::new(version, directory.to_path_buf());
         report.step("download package", StepState::Done);
         match self.extract_archive(archive, directory) {
-            Ok(()) => report.step("extract files", StepState::Done),
+            // A `package` is either a folder or an archive, both handled by [`extract_archive`].
+            Ok(_entries) => report.step("extract files", StepState::Done),
             Err(error) => {
                 report.step("extract files", StepState::Failed);
                 return Err(error.context("the package could not be extracted"));

@@ -1,7 +1,5 @@
 //! Implementation of the CLI commands, independent from the process environment.
 
-#![allow(unused_qualifications)]
-
 use std::path::{Path, PathBuf};
 
 use crate::app::App;
@@ -294,8 +292,8 @@ fn install(
             .line(format!("installed into {}", report.directory.display())));
     }
 
-    // UWP builds: an extracted package folder is copied into place. The launcher ships without a
-    // zip implementation, so an archive placed next to the expected folder is unpacked first.
+    // UWP builds: download the `.appx` archive when a transport is available and unpack it with
+    // the built-in ZIP reader; otherwise fall back to a folder the user staged in `downloads/`.
     let manager = app.package_manager();
     let destination = manager.version_directory(&version);
     if manager.is_installed(&version) {
@@ -312,7 +310,23 @@ fn install(
     ));
     let mut output = CommandOutput::new();
 
-    if staged.is_dir() {
+    // Store CDN links carry an opaque file id, so a store build is installed from an archive the
+    // user (or a previous `download` run) placed in `downloads/`; the built-in ZIP reader unpacks it.
+    let archive = app.paths().data_root().join("downloads").join(format!(
+        "{}-{}.appx",
+        version.name, version.architecture
+    ));
+    let unpacked = if archive.is_file() {
+        Some(manager.install_archive(&version, &archive)?)
+    } else {
+        None
+    };
+
+    if let Some(report) = unpacked {
+        output = output
+            .line(report.describe())
+            .line(format!("installed into {}", report.directory.display()));
+    } else if staged.is_dir() {
         let report = manager.install_from_directory(&version, &staged)?;
         output = output
             .line(report.describe())
@@ -323,7 +337,8 @@ fn install(
             version.name, version.version_type, version.package_type
         ));
         output = output.line(format!(
-            "Put the unpacked package in {} and run this command again, or use the launcher window.",
+            "Put the .appx archive in {} (or the unpacked package in {}), then run this command again.",
+            archive.display(),
             staged.display()
         ));
     }

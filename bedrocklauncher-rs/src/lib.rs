@@ -17,7 +17,7 @@
 //! implemented in [`util`].
 
 #![forbid(unsafe_op_in_unsafe_fn)]
-#![warn(missing_debug_implementations, unused_qualifications)]
+#![warn(missing_debug_implementations)]
 
 pub mod app;
 pub mod config;

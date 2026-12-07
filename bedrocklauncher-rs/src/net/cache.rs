@@ -88,6 +88,42 @@ impl RemoteCache {
         fs::remove_file_if_exists(self.document_path(url))?;
         Ok(())
     }
+
+    /// Fetches `url` through `transport`, caching successful responses.
+    ///
+    /// Returns the document and whether it came from the cache because the network failed. A
+    /// transport error with a cached copy is not an error: the launcher keeps working offline and
+    /// reports the copy as stale. Only when nothing is cached is the transport error returned.
+    pub fn fetch(&self, transport: &dyn Transport, url: &str) -> Result<(CachedDocument, bool)> {
+        match transport.fetch(url) {
+            Ok(response) => {
+                if response.status == 304 {
+                    // Not modified: the cached body is still current, just re-date it.
+                    if let Some(mut cached) = self.get(url) {
+                        cached.fetched_at = Timestamp::now();
+                        let _ = self.put(&cached);
+                        return Ok((cached, false));
+                    }
+                    return Err(crate::error::Error::network(format!(
+                        "{} answered 304 but nothing is cached",
+                        url
+                    )));
+                }
+                let document = from_response(url, &response)
+                    .map_err(|error| error.context(format!("reading {}", url)))?;
+                // A cache failure must not fail the request: the document is already in memory.
+                let _ = self.put(&document);
+                Ok((document, false))
+            }
+            Err(error) => match self.get(url) {
+                Some(cached) => {
+                    crate::log::warn(format!("{} is unavailable ({}); using the cached copy", url, error));
+                    Ok((cached, true))
+                }
+                None => Err(error.context(format!("fetching {}", url))),
+            },
+        }
+    }
 }
 
 /// Encodes a document: a 4-byte little-endian metadata length, the metadata, then the body.

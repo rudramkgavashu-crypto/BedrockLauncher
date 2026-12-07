@@ -59,10 +59,10 @@ impl Transport for CurlTransport {
             Some(index) => (&raw[..index], raw[index..].to_vec()),
             None => (&[][..], raw),
         };
-        let headers_text = String::from_utf8_lossy(header_bytes);
+        let headers_text = String::from_utf8_lossy(header_bytes).replace("\r\n", "\n");
         // Keep the final header block: redirects print one block per hop.
         let last_block = headers_text
-            .split("\r\n\r\n")
+            .split("\n\n")
             .filter(|block| block.trim_start().starts_with("HTTP/"))
             .last()
             .unwrap_or("");
@@ -85,18 +85,28 @@ impl Transport for CurlTransport {
     }
 }
 
-/// Byte offset of the body: right after the first `\r\n\r\n` that ends the (final) header block.
+/// Byte offset of the body: right after the blank line that ends the final header block.
+///
+/// Works on raw bytes (never on a lossy string) because package downloads are binary and must not
+/// be shifted by UTF-8 replacement characters. Redirects make curl print one header block per hop,
+/// so the last block wins.
 fn find_header_end(raw: &[u8]) -> Option<usize> {
-    // Locate the last header block start so intermediate redirect headers are skipped.
-    let text = String::from_utf8_lossy(raw);
+    const SEPARATOR: &[u8] = b"\r\n\r\n";
+    const STATUS_PREFIX: &[u8] = b"HTTP/";
     let mut search_from = 0;
     let mut body_start = None;
-    while let Some(relative) = text[search_from..].find("\r\n\r\n") {
-        let end = search_from + relative + 4;
+    while search_from + SEPARATOR.len() <= raw.len() {
+        let window = &raw[search_from..];
+        let relative = match window.windows(SEPARATOR.len()).position(|slice| slice == SEPARATOR) {
+            Some(relative) => relative,
+            None => break,
+        };
+        let end = search_from + relative + SEPARATOR.len();
         body_start = Some(end);
         search_from = end;
-        let rest = &text[end..];
-        if !rest.starts_with("HTTP/") {
+        // A body that starts with "HTTP/" would be mistaken for another header block; that is
+        // exceedingly unlikely for the JSON and package payloads the launcher requests.
+        if !raw[end..].starts_with(STATUS_PREFIX) {
             break;
         }
     }
