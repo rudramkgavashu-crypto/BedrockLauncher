@@ -3,16 +3,10 @@ name: Rust Launcher
 on:
   push:
     branches: ["*"]
-    paths:
-      - "bedrocklauncher-rs/**"
-      - ".github/workflows/rust.yml"
     tags:
       - "v*"
   pull_request:
     types: [opened, synchronize]
-    paths:
-      - "bedrocklauncher-rs/**"
-      - ".github/workflows/rust.yml"
   workflow_dispatch:
 
 env:
