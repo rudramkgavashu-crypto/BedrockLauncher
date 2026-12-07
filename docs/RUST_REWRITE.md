@@ -49,7 +49,12 @@ The Rust code reads and writes exactly the files the C# launcher produces:
 
 ## Verification
 
-`.github/workflows/rust.yml` runs on Ubuntu and Windows:
+The crate builds warning-free with `rustc 1.88`: `cargo build --all-targets --release`,
+`cargo test --all-targets` (181 unit tests + 3 end-to-end tests), `cargo clippy --all-targets --
+-D warnings` and `cargo fmt --all -- --check` all pass locally, and the release binary answers
+`--version`, `--help`, `status` and `paths`.
+
+`.github/workflows/rust.yml` repeats the same steps on Ubuntu and Windows:
 
 1. dependency guard (fails if `[dependencies]` gains an entry),
 2. `cargo build --all-targets --release`,

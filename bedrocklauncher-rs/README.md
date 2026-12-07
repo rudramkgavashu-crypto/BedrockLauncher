@@ -59,6 +59,10 @@ bedrocklauncher paths                                  Print the folders in use
 Start-up switches from the original launcher are still accepted: `--console`, `--nowindow`,
 `--editor`, `--launch <profile> <installation>`, `--closeOnLaunch`, `--keepOpenOnLaunch`.
 
+The binary is a console application: it prints its result and exits with `0` (success) or `1`
+(failure), `2` for a bad command line. Run it from a shortcut with `--nowindow --launch ...` to
+start a game without typing anything.
+
 ## How launching works
 
 1. The installation is resolved against the current catalogue (`latest_release` and

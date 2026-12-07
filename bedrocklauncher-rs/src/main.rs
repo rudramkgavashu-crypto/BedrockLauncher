@@ -6,10 +6,10 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use bedrocklauncher::cli::{self, Cli, Command};
+use bedrocklauncher::cli::{self, Cli};
 use bedrocklauncher::net::http::{HttpResponse, Transport};
 use bedrocklauncher::system::SystemRunner;
-use bedrocklauncher::{log, Error, ErrorKind, Result};
+use bedrocklauncher::{log, Error, Result};
 
 /// HTTP transport backed by the platform's `curl`, which Windows 10+ ships.
 ///
@@ -171,28 +171,4 @@ fn main() -> ExitCode {
     } else {
         ExitCode::from(1)
     }
-}
-
-/// True when the command line asks for the windowed UI (no command, no `--nowindow`, no
-/// `--help`/`--version`).
-#[allow(dead_code)]
-pub fn wants_window(cli: &Cli) -> bool {
-    cli.command.is_none() && !cli.startup.no_window && !cli.startup.help
-}
-
-/// Human readable error category, used in the `error:` prefix.
-#[allow(dead_code)]
-pub fn describe_error(error: &Error) -> String {
-    match error.kind() {
-        ErrorKind::Network => format!("network problem: {error}"),
-        ErrorKind::Io => format!("file problem: {error}"),
-        ErrorKind::NotFound => format!("not found: {error}"),
-        _ => error.to_string(),
-    }
-}
-
-/// True for commands that install something.
-#[allow(dead_code)]
-pub fn is_install_command(command: &Option<Command>) -> bool {
-    matches!(command, Some(Command::Install { .. }))
 }
