@@ -33,6 +33,7 @@ pub struct LaunchReport {
 }
 
 /// The launcher state used by both front ends.
+#[allow(missing_debug_implementations)] // holds trait objects (runner, transport)
 pub struct App<'a> {
     paths: LauncherPaths,
     settings: Settings,
@@ -54,7 +55,15 @@ impl<'a> App<'a> {
         transport: Option<&'a dyn Transport>,
     ) -> App<'a> {
         let cache = RemoteCache::new(paths.data_root().join("cache"));
-        App { paths, settings, profiles, versions, runner, transport, cache }
+        App {
+            paths,
+            settings,
+            profiles,
+            versions,
+            runner,
+            transport,
+            cache,
+        }
     }
 
     /// Loads settings, profiles and catalogues from disk and prepares the folders.
@@ -67,8 +76,19 @@ impl<'a> App<'a> {
         transport: Option<&'a dyn Transport>,
     ) -> Result<App<'a>> {
         let executable_dir = executable_dir.into();
-        let probe = LauncherPaths::new(&executable_dir, false, "", LauncherPaths::appdata_directory());
-        let settings = Settings::load(&probe.settings_file())?;
+        // A portable copy keeps `settings.json` in `<exe>/data`; that has to win, otherwise a
+        // portable launcher would read the per-user settings and immediately leave portable mode.
+        let portable_probe = LauncherPaths::new(&executable_dir, true, "", None);
+        let probe = LauncherPaths::new(
+            &executable_dir,
+            false,
+            "",
+            LauncherPaths::appdata_directory(),
+        );
+        let settings = match Settings::load(&portable_probe.settings_file()) {
+            Ok(settings) if portable_probe.settings_file().exists() => settings,
+            _ => Settings::load(&probe.settings_file())?,
+        };
 
         let paths = LauncherPaths::new(
             &executable_dir,
@@ -138,6 +158,12 @@ impl<'a> App<'a> {
         Ok(())
     }
 
+    /// Saves the state including the current selection, which lives in `settings.json`.
+    pub fn save_with_selection(&mut self) -> Result<()> {
+        self.repair_selection();
+        self.save()
+    }
+
     /// Public wrapper around the selection repair, for front ends that load state themselves.
     pub fn repair_selection_public(&mut self) {
         self.repair_selection();
@@ -171,11 +197,21 @@ impl<'a> App<'a> {
     }
 
     /// Creates the first profile on a fresh installation.
+    ///
+    /// Also refreshes the ranking of the synthetic installations, which depend on what the
+    /// catalogues contain right now.
     pub fn ensure_first_profile(&mut self) -> Result<()> {
+        let mut changed = false;
         if self.profiles.is_empty() {
             let uuid = self.profiles.add_profile("Main", None, None)?;
-            self.profiles.validate();
             self.profiles.switch_profile(&uuid)?;
+            changed = true;
+        }
+        if self.profiles.validate() {
+            changed = true;
+        }
+        self.repair_selection();
+        if changed {
             self.save()?;
         }
         Ok(())
@@ -192,11 +228,11 @@ impl<'a> App<'a> {
         self.profiles
             .installations_of(&profile_uuid, &catalog)
             .into_iter()
-            .filter(|(installation, version)| match version {
+            .filter(|(_, version)| match version {
                 // Installations whose version is not in the catalogue yet stay visible so the user
-                // can see and delete them; otherwise honour the channel/package filters, except for
-                // the synthetic entries, which must always be reachable.
-                Some(version) => installation.read_only || self.settings.shows(version),
+                // can delete them; otherwise the channel/package filters apply, synthetic entries
+                // included ("Latest Preview" disappears with the previews).
+                Some(version) => self.settings.shows(version),
                 None => true,
             })
             .collect()
@@ -204,7 +240,7 @@ impl<'a> App<'a> {
 
     /// Which version an installation would launch right now.
     pub fn installation_version(&self, installation: &Installation) -> Option<Version> {
-        installation.resolve(&self.versions.versions())
+        installation.resolve(&self.versions.versions()).cloned()
     }
 
     /// Whether an installation's game files are present.
@@ -217,7 +253,8 @@ impl<'a> App<'a> {
             Some(version) => version,
             None => return false,
         };
-        let directory = installation.game_directory(&self.paths.profile_directory(&profile.directory()));
+        let directory =
+            installation.game_directory(&self.paths.profile_directory(&profile.directory()));
         crate::model::has_playable_files(&directory, &version)
     }
 
@@ -244,7 +281,12 @@ impl<'a> App<'a> {
     }
 
     /// Launches a specific installation.
-    pub fn launch(&mut self, profile_uuid: &str, installation_uuid: &str, editor: bool) -> Result<LaunchReport> {
+    pub fn launch(
+        &mut self,
+        profile_uuid: &str,
+        installation_uuid: &str,
+        editor: bool,
+    ) -> Result<LaunchReport> {
         let profile = self
             .profiles
             .profile(profile_uuid)
@@ -289,8 +331,7 @@ impl<'a> App<'a> {
             match deployer.register_loose_package(&game_directory) {
                 Ok(()) => registered = true,
                 Err(error) => crate::log::warn(format!(
-                    "could not register the loose package ({}); trying the protocol anyway",
-                    error
+                    "could not register the loose package ({error}); trying the protocol anyway"
                 )),
             }
         }
@@ -302,10 +343,7 @@ impl<'a> App<'a> {
         };
 
         if let Err(error) = deployer.activate_uri(&uri) {
-            return Err(Error::process(format!(
-                "could not start {}: {}",
-                uri, error
-            )));
+            return Err(Error::process(format!("could not start {uri}: {error}")));
         }
 
         if let Some(target) = self.profiles.profile_mut(profile_uuid) {
@@ -338,7 +376,9 @@ impl<'a> App<'a> {
             .transport
             .ok_or_else(|| Error::network("this session has no network transport"))?;
         let url = crate::launcher::versions::gdk_links_url();
-        let report = self.versions.refresh_gdk_links(transport, &self.cache, url)?;
+        let report = self
+            .versions
+            .refresh_gdk_links(transport, &self.cache, url)?;
         crate::log::info(report.describe());
         Ok(report)
     }
@@ -350,13 +390,17 @@ impl<'a> App<'a> {
             .ok_or_else(|| Error::network("this session has no network transport"))?;
         let response = transport.fetch(url)?;
         if !response.is_success() {
-            return Err(Error::network(format!("{} answered HTTP {}", url, response.status)));
+            return Err(Error::network(format!(
+                "{} answered HTTP {}",
+                url, response.status
+            )));
         }
         if let Some(parent) = destination.parent() {
             fs::create_dir_all(parent)?;
         }
-        std::fs::write(destination, &response.body)
-            .map_err(|error| Error::io(format!("could not write {}", destination.display()), error))?;
+        std::fs::write(destination, &response.body).map_err(|error| {
+            Error::io(format!("could not write {}", destination.display()), error)
+        })?;
         Ok(response.body.len() as u64)
     }
 
@@ -368,12 +412,20 @@ impl<'a> App<'a> {
             format!(
                 "Versions:      {} known ({} GDK)",
                 self.versions.versions().len(),
-                self.versions.versions().iter().filter(|version| version.is_gdk()).count()
+                self.versions
+                    .versions()
+                    .iter()
+                    .filter(|version| version.is_gdk())
+                    .count()
             ),
             format!("Profiles:      {}", self.profiles.len()),
         ];
         if let Some(profile) = self.profiles.current() {
-            lines.push(format!("Current:       {} ({})", profile.name, profile.installations.len()));
+            lines.push(format!(
+                "Current:       {} ({})",
+                profile.name,
+                profile.installations.len()
+            ));
         }
         if let Some(version) = self.versions.latest(VersionType::Release) {
             lines.push(format!("Latest release: {}", version.display_name()));
@@ -394,12 +446,18 @@ impl<'a> App<'a> {
 
     /// The last time the current installation was played, if any.
     pub fn last_played(&self) -> Option<Timestamp> {
-        self.profiles.current_installation().map(|installation| installation.last_played)
+        self.profiles
+            .current_installation()
+            .map(|installation| installation.last_played)
     }
 }
 
 /// Applies command-line overrides to the settings before the paths are resolved.
-pub fn apply_overrides(settings: &mut Settings, portable: Option<bool>, fixed_directory: Option<String>) {
+pub fn apply_overrides(
+    settings: &mut Settings,
+    portable: Option<bool>,
+    fixed_directory: Option<String>,
+) {
     if let Some(portable) = portable {
         settings.portable_mode = portable;
     }
@@ -421,7 +479,11 @@ mod tests {
 
     fn scratch(name: &str) -> PathBuf {
         let mut root = std::env::temp_dir();
-        root.push(format!("bedrocklauncher-app-{}-{}", std::process::id(), name));
+        root.push(format!(
+            "bedrocklauncher-app-{}-{}",
+            std::process::id(),
+            name
+        ));
         let _ = std_fs::remove_dir_all(&root);
         std_fs::create_dir_all(&root).unwrap();
         root
@@ -441,7 +503,14 @@ mod tests {
         )
         .unwrap();
         versions.load().unwrap();
-        App::new(paths, Settings::default(), ProfileStore::new(), versions, runner, transport)
+        App::new(
+            paths,
+            Settings::default(),
+            ProfileStore::new(),
+            versions,
+            runner,
+            transport.map(|transport| transport as &dyn Transport),
+        )
     }
 
     #[test]
@@ -483,7 +552,8 @@ mod tests {
         let version = app.installation_version(&installation).unwrap();
 
         // Create the extracted files the launcher expects.
-        let directory = installation.game_directory(&app.paths().profile_directory(&profile.directory()));
+        let directory =
+            installation.game_directory(&app.paths().profile_directory(&profile.directory()));
         std_fs::create_dir_all(&directory).unwrap();
         std_fs::write(directory.join("Minecraft.Windows.exe"), b"exe").unwrap();
         std_fs::write(directory.join("AppxManifest.xml"), b"<Package/>").unwrap();
@@ -495,7 +565,10 @@ mod tests {
         assert!(report.registered);
         assert!(runner.was_called_with("Add-AppxPackage -Register"));
         assert!(runner.was_called_with("minecraft:"));
-        assert_eq!(app.profiles().current_installation.as_deref(), Some("latest_release"));
+        assert_eq!(
+            app.profiles().current_installation.as_deref(),
+            Some("latest_release")
+        );
         assert!(app.last_played().is_some());
 
         // Creator tools uses a different URI.
@@ -511,14 +584,19 @@ mod tests {
         let runner = ScriptedRunner::new();
         runner.respond(
             "Add-AppxPackage",
-            ProcessOutput { status: 1, stdout: String::new(), stderr: "already registered".to_owned() },
+            ProcessOutput {
+                status: 1,
+                stdout: String::new(),
+                stderr: "already registered".to_owned(),
+            },
         );
         let mut app = built_app(&root, &runner, None);
         app.ensure_first_profile().unwrap();
         let profile_uuid = app.profiles().current_profile.clone().unwrap();
         let profile = app.profiles().profile(&profile_uuid).unwrap().clone();
         let installation = profile.get("latest_release").unwrap().clone();
-        let directory = installation.game_directory(&app.paths().profile_directory(&profile.directory()));
+        let directory =
+            installation.game_directory(&app.paths().profile_directory(&profile.directory()));
         std_fs::create_dir_all(&directory).unwrap();
         std_fs::write(directory.join("Minecraft.Windows.exe"), b"exe").unwrap();
         std_fs::write(directory.join("AppxManifest.xml"), b"<Package/>").unwrap();
@@ -542,16 +620,26 @@ mod tests {
         )
         .unwrap();
         versions.load().unwrap();
-        let mut app = App::new(paths, Settings::default(), ProfileStore::new(), versions, &runner, None);
+        let mut app = App::new(
+            paths,
+            Settings::default(),
+            ProfileStore::new(),
+            versions,
+            &runner,
+            None,
+        );
         app.ensure_first_profile().unwrap();
         let profile_uuid = app.profiles().current_profile.clone().unwrap();
         let profile = app.profiles().profile(&profile_uuid).unwrap().clone();
         let installation = profile.get("latest_release").unwrap().clone();
-        let directory = installation.game_directory(&app.paths().profile_directory(&profile.directory()));
+        let directory =
+            installation.game_directory(&app.paths().profile_directory(&profile.directory()));
         std_fs::create_dir_all(&directory).unwrap();
         std_fs::write(directory.join("Minecraft.Windows.exe"), b"exe").unwrap();
         std_fs::write(directory.join("AppxManifest.xml"), b"<Package/>").unwrap();
-        let error = app.launch(&profile_uuid, "latest_release", true).unwrap_err();
+        let error = app
+            .launch(&profile_uuid, "latest_release", true)
+            .unwrap_err();
         assert!(error.to_string().contains("Creator Tools"));
         let _ = std_fs::remove_dir_all(&root);
     }

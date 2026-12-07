@@ -85,34 +85,23 @@ impl VersionNumber {
     }
 
     /// Parses the Minecraft version prefix of a longer string, e.g.
-    /// `1.21.120.4 (Beta build 5)` -> `1.21.120.4`. Mirrors the C# `MinecraftVersion` regex.
+    /// `1.21.120.4 (Beta build 5)` -> `1.21.120.4`. Mirrors the C# `MinecraftVersion` regex,
+    /// which accepts one to four dot-separated groups and pads the rest with zeroes, so
+    /// `1.21.50` and the minimum `1.21.50` compare equal.
     pub fn parse_prefix(text: &str) -> Option<VersionNumber> {
         let mut parts = [0u64; 4];
-        let mut digits = String::new();
         let mut groups = 0;
-        let mut chars = text.chars().peekable();
-        while groups < 4 {
-            digits.clear();
-            while let Some(ch) = chars.peek().copied() {
-                if ch.is_ascii_digit() {
-                    digits.push(ch);
-                    chars.next();
-                } else {
-                    break;
-                }
-            }
-            if digits.is_empty() {
-                return None;
+        for piece in text.trim().split('.') {
+            // The last group may be followed by anything (`1.21.120.4 (Beta)`, `1.21.120.4-preview`).
+            let digits: String = piece.chars().take_while(|ch| ch.is_ascii_digit()).collect();
+            if digits.is_empty() || groups == 4 {
+                break;
             }
             parts[groups] = digits.parse().ok()?;
             groups += 1;
-            if groups < 4 {
-                if chars.peek() == Some(&'.') {
-                    chars.next();
-                } else {
-                    return None;
-                }
-            }
+        }
+        if groups == 0 {
+            return None;
         }
         Some(VersionNumber { parts })
     }
@@ -162,7 +151,10 @@ impl StartupArguments {
         I: IntoIterator<Item = S>,
         S: AsRef<str>,
     {
-        let args: Vec<String> = args.into_iter().map(|arg| arg.as_ref().to_owned()).collect();
+        let args: Vec<String> = args
+            .into_iter()
+            .map(|arg| arg.as_ref().to_owned())
+            .collect();
         let mut parsed = StartupArguments::default();
         let mut index = 0;
 
@@ -190,8 +182,7 @@ impl StartupArguments {
                 }
                 other => {
                     return Err(Error::invalid(format!(
-                        "unknown argument '{}', try --help",
-                        other
+                        "unknown argument '{other}', try --help"
                     )))
                 }
             }
@@ -241,7 +232,13 @@ pub fn sanitize_file_name(name: &str) -> String {
     const INVALID: [char; 9] = ['<', '>', ':', '"', '/', '\\', '|', '?', '*'];
     let mut out: String = name
         .chars()
-        .map(|ch| if INVALID.contains(&ch) || (ch as u32) < 0x20 { '_' } else { ch })
+        .map(|ch| {
+            if INVALID.contains(&ch) || (ch as u32) < 0x20 {
+                '_'
+            } else {
+                ch
+            }
+        })
         .collect();
     // Windows also rejects names ending in a space or a dot.
     while out.ends_with(' ') || out.ends_with('.') {
@@ -294,8 +291,11 @@ mod tests {
         let a = VersionNumber::parse("1.9.0.0").unwrap();
         let b = VersionNumber::parse("1.10.0.0").unwrap();
         assert!(a < b);
-        assert_eq!(VersionNumber::parse("1.2.3").is_none(), None);
-        assert_eq!(VersionNumber::parse("1.2.3.4 ").unwrap().to_string(), "1.2.3.4");
+        assert!(VersionNumber::parse("1.2.3").is_none());
+        assert_eq!(
+            VersionNumber::parse("1.2.3.4 ").unwrap().to_string(),
+            "1.2.3.4"
+        );
         assert!(VersionNumber::parse("1..3.4").is_none());
         assert!(VersionNumber::parse("1.2.3.x").is_none());
     }
@@ -306,14 +306,27 @@ mod tests {
         assert_eq!(parsed, VersionNumber::new([1, 21, 120, 4]));
         // Leading text is not allowed.
         assert!(VersionNumber::parse_prefix("v1.21.120.4").is_none());
-        assert!(VersionNumber::parse_prefix("1.21").is_none());
+        // Short forms are padded: `1.21` compares below `1.21.50`.
+        assert_eq!(
+            VersionNumber::parse_prefix("1.21"),
+            Some(VersionNumber::new([1, 21, 0, 0]))
+        );
+        assert_eq!(
+            VersionNumber::parse_prefix("1.21.50"),
+            Some(VersionNumber::new([1, 21, 50, 0]))
+        );
+        assert!(VersionNumber::parse_prefix("").is_none());
     }
 
     #[test]
     fn startup_arguments_parse() {
-        let parsed = StartupArguments::parse(["--console", "--launch", "Main", "Latest Release"]).unwrap();
+        let parsed =
+            StartupArguments::parse(["--console", "--launch", "Main", "Latest Release"]).unwrap();
         assert!(parsed.show_console);
-        assert_eq!(parsed.launch.unwrap(), ("Main".to_owned(), "Latest Release".to_owned()));
+        assert_eq!(
+            parsed.launch.unwrap(),
+            ("Main".to_owned(), "Latest Release".to_owned())
+        );
 
         let parsed = StartupArguments::parse(["--closeOnLaunch", "--editor"]).unwrap();
         assert!(parsed.close_on_launch);
@@ -328,7 +341,7 @@ mod tests {
 
     #[test]
     fn sanitising_and_truncating() {
-        assert_eq!(sanitize_file_name("a/b:c*?"), "a_b_c___");
+        assert_eq!(sanitize_file_name("a/b:c*?"), "a_b_c__");
         assert_eq!(sanitize_file_name("trailing. "), "trailing");
         assert_eq!(sanitize_file_name(""), "_");
         assert_eq!(truncate("hello", 10), "hello");

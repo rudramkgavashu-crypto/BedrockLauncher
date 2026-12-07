@@ -18,7 +18,8 @@ pub const LAUNCHER_CONTENT_ROOT: &str = "https://launchercontent.mojang.com/";
 /// Patch notes for Bedrock releases.
 pub const PATCH_NOTES_URL: &str = "https://launchercontent.mojang.com/v2/bedrockPatchNotes.json";
 /// Patch notes used while a preview is in testing.
-pub const PATCH_NOTES_TESTING_URL: &str = "https://launchercontent.mojang.com/testing/bedrockPatchNotes.json";
+pub const PATCH_NOTES_TESTING_URL: &str =
+    "https://launchercontent.mojang.com/testing/bedrockPatchNotes.json";
 /// Launcher news feed.
 pub const NEWS_URL: &str = "https://launchercontent.mojang.com/v2/news.json";
 /// Community content feed.
@@ -33,14 +34,16 @@ pub const STORE_DISPLAY_CATALOG_URL: &str =
     "https://displaycatalog.mp.microsoft.com/v7.0/products/9NBLGGH2JHXJ?l=en-US&market=US";
 
 /// Catalogue of GDK (MSIXVC) package links.
-pub const GDK_LINKS_URL: &str = "https://raw.githubusercontent.com/BedrockLauncher/BedrockLauncher-GDK/main/gdk_links.json";
+pub const GDK_LINKS_URL: &str =
+    "https://raw.githubusercontent.com/BedrockLauncher/BedrockLauncher-GDK/main/gdk_links.json";
 
 /// Raw community build catalogue.
 pub const COMMUNITY_VERSIONS_URL: &str =
     "https://raw.githubusercontent.com/BedrockLauncher/BedrockLauncher-Community/main/versions.json";
 
 /// Launcher release page (used by the update check).
-pub const UPDATES_RELEASE_PAGE: &str = "https://github.com/BedrockLauncher/BedrockLauncher/releases/latest";
+pub const UPDATES_RELEASE_PAGE: &str =
+    "https://github.com/BedrockLauncher/BedrockLauncher/releases/latest";
 
 /// One GDK discovery: a version and the resource that carries its exact package.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -88,11 +91,15 @@ impl GdkLinks {
     }
 
     /// The row for a specific version/channel/architecture, if it parsed cleanly.
-    pub fn find(&self, version_type: VersionType, version: &str, architecture: &str) -> Option<&GdkLink> {
-        self.channels
-            .get(&version_type)?
-            .iter()
-            .find(|link| link.version == version && link.architecture.eq_ignore_ascii_case(architecture))
+    pub fn find(
+        &self,
+        version_type: VersionType,
+        version: &str,
+        architecture: &str,
+    ) -> Option<&GdkLink> {
+        self.channels.get(&version_type)?.iter().find(|link| {
+            link.version == version && link.architecture.eq_ignore_ascii_case(architecture)
+        })
     }
 
     /// Parses the document:
@@ -131,9 +138,9 @@ impl GdkLinks {
             for (version, value) in channel {
                 let version = version.trim();
                 if version.is_empty() || VersionNumber::parse_prefix(version).is_none() {
-                    links
-                        .rejected
-                        .push(format!("GdkLinks {} {} skipped: not a Minecraft version", version_type, version));
+                    links.rejected.push(format!(
+                        "GdkLinks {version_type} {version} skipped: not a Minecraft version"
+                    ));
                     continue;
                 }
                 match value {
@@ -142,7 +149,12 @@ impl GdkLinks {
                     }
                     Json::Object(architectures) => {
                         for (architecture, urls) in architectures {
-                            links.collect_channel_entry(version_type, version, urls, Some(architecture));
+                            links.collect_channel_entry(
+                                version_type,
+                                version,
+                                urls,
+                                Some(architecture),
+                            );
                         }
                     }
                     other => links.rejected.push(format!(
@@ -169,7 +181,11 @@ impl GdkLinks {
         for url in urls.as_array() {
             if let Json::String(text) = url {
                 let text = text.trim();
-                if !text.is_empty() && !url_list.iter().any(|existing| existing.eq_ignore_ascii_case(text)) {
+                if !text.is_empty()
+                    && !url_list
+                        .iter()
+                        .any(|existing| existing.eq_ignore_ascii_case(text))
+                {
                     url_list.push(text.to_owned());
                 }
             }
@@ -185,41 +201,63 @@ impl GdkLinks {
             match GdkPackageIdentity::parse_from_url(url) {
                 Some(identity) => identities.push(identity),
                 None => {
-                    self.reject(version_type, version, &format!("'{}' does not name a package identity.", url));
+                    self.reject(
+                        version_type,
+                        version,
+                        &format!("'{url}' does not name a package identity."),
+                    );
                     return;
                 }
             }
         }
         let identity = identities[0].clone();
         if identities.iter().any(|candidate| candidate != &identity) {
-            self.reject(version_type, version, "its resources name different package identities.");
+            self.reject(
+                version_type,
+                version,
+                "its resources name different package identities.",
+            );
             return;
         }
 
         let expected_name = version_type.identity_name();
         if !identity.name().eq_ignore_ascii_case(expected_name)
-            || !identity.publisher_id().eq_ignore_ascii_case(MICROSOFT_PUBLISHER_ID)
+            || !identity
+                .publisher_id()
+                .eq_ignore_ascii_case(MICROSOFT_PUBLISHER_ID)
         {
             self.reject(
                 version_type,
                 version,
-                &format!("{} is not the {} family.", identity.family_name(), version_type.family_name()),
+                &format!(
+                    "{} is not the {} family.",
+                    identity.family_name(),
+                    version_type.family_name()
+                ),
             );
             return;
         }
 
         match package_version_for(version) {
             Some(expected) if expected == *identity.version() => {}
-            Some(expected) => {
+            Some(_) => {
                 self.reject(
                     version_type,
                     version,
-                    &format!("package version {} does not encode version {}.", identity.version(), version),
+                    &format!(
+                        "package version {} does not encode version {}.",
+                        identity.version(),
+                        version
+                    ),
                 );
                 return;
             }
             None => {
-                self.reject(version_type, version, "its version cannot be encoded in a package version.");
+                self.reject(
+                    version_type,
+                    version,
+                    "its version cannot be encoded in a package version.",
+                );
                 return;
             }
         }
@@ -229,7 +267,11 @@ impl GdkLinks {
                 self.reject(
                     version_type,
                     version,
-                    &format!("it is listed as {} but the package is {}.", hint, identity.architecture()),
+                    &format!(
+                        "it is listed as {} but the package is {}.",
+                        hint,
+                        identity.architecture()
+                    ),
                 );
                 return;
             }
@@ -240,18 +282,22 @@ impl GdkLinks {
             _ => identity.architecture().to_owned(),
         };
 
-        self.channels.entry(version_type).or_default().push(GdkLink {
-            version: version.to_owned(),
-            version_type,
-            architecture,
-            identity,
-            urls: url_list,
-        });
+        self.channels
+            .entry(version_type)
+            .or_default()
+            .push(GdkLink {
+                version: version.to_owned(),
+                version_type,
+                architecture,
+                identity,
+                urls: url_list,
+            });
     }
 
     fn reject(&mut self, version_type: VersionType, version: &str, reason: &str) {
-        self.rejected
-            .push(format!("GdkLinks {} {} skipped: {}", version_type, version, reason));
+        self.rejected.push(format!(
+            "GdkLinks {version_type} {version} skipped: {reason}"
+        ));
     }
 
     /// Every discovery as a catalogue row.
@@ -260,9 +306,17 @@ impl GdkLinks {
     }
 
     /// Merges every discovery into `catalog`, returning the merge results in order.
-    pub fn merge_into(&self, catalog: &mut VersionCatalog) -> Vec<(String, crate::model::catalog::GdkMergeResult)> {
+    pub fn merge_into(
+        &self,
+        catalog: &mut VersionCatalog,
+    ) -> Vec<(String, crate::model::catalog::GdkMergeResult)> {
         self.entries()
-            .map(|link| (link.version.clone(), catalog.merge_gdk(link.to_catalog_entry())))
+            .map(|link| {
+                (
+                    link.version.clone(),
+                    catalog.merge_gdk(link.to_catalog_entry()),
+                )
+            })
             .collect()
     }
 
@@ -288,7 +342,12 @@ pub fn package_version_for(version: &str) -> Option<VersionNumber> {
     if parts[3] > 99 {
         return None;
     }
-    Some(VersionNumber::new([parts[0], parts[1], parts[2] * 100 + parts[3], 0]))
+    Some(VersionNumber::new([
+        parts[0],
+        parts[1],
+        parts[2] * 100 + parts[3],
+        0,
+    ]))
 }
 
 /// Extracts the useful parts of the Microsoft Store product description (title and the
@@ -305,14 +364,21 @@ impl StoreProduct {
         let product = json.get("Product")?;
         let localized = product.get("LocalizedProperties")?.as_array().first()?;
         let mut package_family_names = Vec::new();
-        for family in product.get("PackageFamilyNames").map(|value| value.as_array()).unwrap_or(&[]) {
+        for family in product
+            .get("PackageFamilyNames")
+            .map(|value| value.as_array())
+            .unwrap_or(&[])
+        {
             if let Json::String(name) = family {
                 package_family_names.push(name.clone());
             }
         }
         Some(StoreProduct {
             product_id: product.str_or("ProductId", "").ok()?.to_owned(),
-            title: localized.str_or("ProductTitle", "Minecraft").ok()?.to_owned(),
+            title: localized
+                .str_or("ProductTitle", "Minecraft")
+                .ok()?
+                .to_owned(),
             package_family_names,
         })
     }
@@ -336,8 +402,14 @@ mod tests {
 
     #[test]
     fn package_versions_encode_the_build() {
-        assert_eq!(package_version_for("1.21.120.4").unwrap().to_string(), "1.21.12004.0");
-        assert_eq!(package_version_for("1.26.40.5").unwrap().to_string(), "1.26.4005.0");
+        assert_eq!(
+            package_version_for("1.21.120.4").unwrap().to_string(),
+            "1.21.12004.0"
+        );
+        assert_eq!(
+            package_version_for("1.26.40.5").unwrap().to_string(),
+            "1.26.4005.0"
+        );
         assert!(package_version_for("1.21.120.100").is_none());
         assert!(package_version_for("nope").is_none());
     }
@@ -345,8 +417,7 @@ mod tests {
     #[test]
     fn parses_flat_and_architecture_keyed_channels() {
         let text = format!(
-            r#"{{"release":{{"1.21.120.4":["{}"]}},"preview":{{"1.21.130.20":{{"x64":["{}"]}}}},"beta":{{}}}}"#,
-            URL_120, URL_130
+            r#"{{"release":{{"1.21.120.4":["{URL_120}"]}},"preview":{{"1.21.130.20":{{"x64":["{URL_130}"]}}}},"beta":{{}}}}"#
         );
         let links = GdkLinks::parse(&Json::parse(&text).unwrap()).unwrap();
         assert_eq!(links.len(), 2);
@@ -355,37 +426,56 @@ mod tests {
         let release = &links.channels[&VersionType::Release][0];
         assert_eq!(release.architecture, "x64");
         assert_eq!(release.identity.version().to_string(), "1.21.12004.0");
-        assert_eq!(links.find(VersionType::Preview, "1.21.130.20", "x64").is_some(), true);
-        assert!(links.find(VersionType::Beta, "1.21.130.20", "x64").is_none());
+        assert!(links
+            .find(VersionType::Preview, "1.21.130.20", "x64")
+            .is_some());
+        assert!(links
+            .find(VersionType::Beta, "1.21.130.20", "x64")
+            .is_none());
     }
 
     #[test]
     fn rejects_inconsistent_entries_with_reasons() {
         let wrong_family = "http://cdn/dlp/x/Microsoft.MinecraftWindowsBeta_1.21.12004.0_x64__8wekyb3d8bbwe.msixvc";
-        let wrong_version = "http://cdn/dlp/x/Microsoft.MinecraftUWP_1.21.12005.0_x64__8wekyb3d8bbwe.msixvc";
+        let wrong_version =
+            "http://cdn/dlp/x/Microsoft.MinecraftUWP_1.21.12005.0_x64__8wekyb3d8bbwe.msixvc";
         let text = format!(
             r#"{{"release":{{
-                "1.21.120.4":["{}"],
-                "1.21.121.0":["{}"],
+                "1.21.120.4":["{wrong_family}"],
+                "1.21.121.0":["{wrong_version}"],
                 "1.21.122.0":["not-a-package"],
                 "1.21.123.0":[],
-                "not-a-version":["{}"]
-            }}}}"#,
-            wrong_family, wrong_version, URL_120
+                "not-a-version":["{URL_120}"]
+            }}}}"#
         );
         let links = GdkLinks::parse(&Json::parse(&text).unwrap()).unwrap();
         assert!(links.is_empty());
         assert_eq!(links.rejected.len(), 5);
-        assert!(links.rejected.iter().any(|line| line.contains("not the Microsoft.MinecraftUWP")));
-        assert!(links.rejected.iter().any(|line| line.contains("does not encode version")));
-        assert!(links.rejected.iter().any(|line| line.contains("does not name a package identity")));
-        assert!(links.rejected.iter().any(|line| line.contains("lists no resources")));
-        assert!(links.rejected.iter().any(|line| line.contains("not a Minecraft version")));
+        assert!(links
+            .rejected
+            .iter()
+            .any(|line| line.contains("not the Microsoft.MinecraftUWP")));
+        assert!(links
+            .rejected
+            .iter()
+            .any(|line| line.contains("does not encode version")));
+        assert!(links
+            .rejected
+            .iter()
+            .any(|line| line.contains("does not name a package identity")));
+        assert!(links
+            .rejected
+            .iter()
+            .any(|line| line.contains("lists no resources")));
+        assert!(links
+            .rejected
+            .iter()
+            .any(|line| line.contains("not a Minecraft version")));
     }
 
     #[test]
     fn rejects_architecture_mismatches() {
-        let text = format!(r#"{{"release":{{"1.21.120.4":{{"arm64":["{}"]}}}}}}"#, URL_120);
+        let text = format!(r#"{{"release":{{"1.21.120.4":{{"arm64":["{URL_120}"]}}}}}}"#);
         let links = GdkLinks::parse(&Json::parse(&text).unwrap()).unwrap();
         assert!(links.is_empty());
         assert!(links.rejected[0].contains("listed as arm64"));
@@ -394,7 +484,7 @@ mod tests {
     #[test]
     fn rejects_mixed_identities() {
         let other = "http://d1.xboxlive.com/dlp/x/Microsoft.MinecraftUWP_1.21.12005.0_x64__8wekyb3d8bbwe.msixvc";
-        let text = format!(r#"{{"release":{{"1.21.120.4":["{}","{}"]}}}}"#, URL_120, other);
+        let text = format!(r#"{{"release":{{"1.21.120.4":["{URL_120}","{other}"]}}}}"#);
         let links = GdkLinks::parse(&Json::parse(&text).unwrap()).unwrap();
         assert!(links.is_empty());
         assert!(links.rejected[0].contains("different package identities"));
@@ -403,17 +493,21 @@ mod tests {
     #[test]
     fn rejects_malformed_documents() {
         assert!(GdkLinks::parse(&Json::parse(r#"{"release":[]}"#).unwrap()).is_err());
-        assert!(GdkLinks::parse(&Json::parse("{}").unwrap()).unwrap().is_empty());
+        assert!(GdkLinks::parse(&Json::parse("{}").unwrap())
+            .unwrap()
+            .is_empty());
     }
 
     #[test]
     fn merges_into_a_catalogue() {
         let mut catalog = VersionCatalog::new();
-        let text = format!(r#"{{"release":{{"1.21.120.4":["{}"]}}}}"#, URL_120);
+        let text = format!(r#"{{"release":{{"1.21.120.4":["{URL_120}"]}}}}"#);
         let links = GdkLinks::parse(&Json::parse(&text).unwrap()).unwrap();
         assert_eq!(links.apply_to(&mut catalog), 1);
         assert_eq!(catalog.len(), 1);
-        assert!(catalog.required_gdk_package(&catalog.entries()[0].uuid).is_some());
+        assert!(catalog
+            .required_gdk_package(&catalog.entries()[0].uuid)
+            .is_some());
 
         // Merging again changes nothing.
         assert_eq!(links.apply_to(&mut catalog), 0);

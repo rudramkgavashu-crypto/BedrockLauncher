@@ -84,7 +84,8 @@ impl GdkPackageIdentity {
     }
 
     pub fn is_same_family(&self, family_name: &str) -> bool {
-        !family_name.trim().is_empty() && self.family_name().eq_ignore_ascii_case(family_name.trim())
+        !family_name.trim().is_empty()
+            && self.family_name().eq_ignore_ascii_case(family_name.trim())
     }
 
     /// Parses a full name. Resource packages (non-empty resource id) and neutral/bundle
@@ -151,7 +152,7 @@ impl std::str::FromStr for GdkPackageIdentity {
 
     fn from_str(text: &str) -> Result<GdkPackageIdentity> {
         GdkPackageIdentity::parse(text)
-            .ok_or_else(|| Error::invalid(format!("'{}' is not a package full name", text)))
+            .ok_or_else(|| Error::invalid(format!("'{text}' is not a package full name")))
     }
 }
 
@@ -200,22 +201,38 @@ impl InstallRecord {
     }
 
     pub fn to_json(&self) -> Json {
-        crate::util::json::object(
-            [
-                ("MinecraftVersion", Json::from(self.minecraft_version.as_str())),
-                ("VersionUuid", Json::from(self.version_uuid.as_str())),
-                ("VersionType", Json::from(self.version_type.as_str())),
-                ("PackageType", Json::from(self.package_type.as_str())),
-                ("RequiredPackageFullName", Json::from(self.required_package_full_name.as_str())),
-                ("InstalledPackageFullName", Json::from(self.installed_package_full_name.as_str())),
-                ("PackageFamilyName", Json::from(self.package_family_name.as_str())),
-                ("Architecture", Json::from(self.architecture.as_str())),
-                ("InstallLocation", Json::from(self.install_location.as_str())),
-                ("LaunchHelperSha256", Json::from(self.launch_helper_sha256.as_str())),
-                ("InstalledVia", Json::from(self.installed_via.as_str())),
-                ("ValidatedUtc", Json::from(self.validated_utc.as_str())),
-            ],
-        )
+        crate::util::json::object([
+            (
+                "MinecraftVersion",
+                Json::from(self.minecraft_version.as_str()),
+            ),
+            ("VersionUuid", Json::from(self.version_uuid.as_str())),
+            ("VersionType", Json::from(self.version_type.as_str())),
+            ("PackageType", Json::from(self.package_type.as_str())),
+            (
+                "RequiredPackageFullName",
+                Json::from(self.required_package_full_name.as_str()),
+            ),
+            (
+                "InstalledPackageFullName",
+                Json::from(self.installed_package_full_name.as_str()),
+            ),
+            (
+                "PackageFamilyName",
+                Json::from(self.package_family_name.as_str()),
+            ),
+            ("Architecture", Json::from(self.architecture.as_str())),
+            (
+                "InstallLocation",
+                Json::from(self.install_location.as_str()),
+            ),
+            (
+                "LaunchHelperSha256",
+                Json::from(self.launch_helper_sha256.as_str()),
+            ),
+            ("InstalledVia", Json::from(self.installed_via.as_str())),
+            ("ValidatedUtc", Json::from(self.validated_utc.as_str())),
+        ])
     }
 
     /// Reads a record, returning `None` for anything that is not a GDK record with a parsable
@@ -251,11 +268,14 @@ impl InstallRecord {
             package_type: "GDK".to_owned(),
             required_package_full_name: text("RequiredPackageFullName").unwrap_or_default(),
             installed_package_full_name: installed.full_name(),
-            package_family_name: text("PackageFamilyName").unwrap_or_else(|| installed.family_name()),
-            architecture: text("Architecture").unwrap_or_else(|| installed.architecture().to_owned()),
+            package_family_name: text("PackageFamilyName")
+                .unwrap_or_else(|| installed.family_name()),
+            architecture: text("Architecture")
+                .unwrap_or_else(|| installed.architecture().to_owned()),
             install_location: text("InstallLocation").unwrap_or_default(),
             launch_helper_sha256: text("LaunchHelperSha256").unwrap_or_default(),
-            installed_via: text("InstalledVia").unwrap_or_else(|| "Windows/GamingServices".to_owned()),
+            installed_via: text("InstalledVia")
+                .unwrap_or_else(|| "Windows/GamingServices".to_owned()),
             validated_utc: text("ValidatedUtc").unwrap_or_default(),
         })
     }
@@ -283,17 +303,27 @@ mod tests {
 
     #[test]
     fn identities_format_and_parse() {
-        let identity =
-            GdkPackageIdentity::new("Microsoft.MinecraftUWP", [1, 21, 12004, 0], "X64", "8WEKYB3D8BBWE")
-                .unwrap();
+        let identity = GdkPackageIdentity::new(
+            "Microsoft.MinecraftUWP",
+            [1, 21, 12004, 0],
+            "X64",
+            "8WEKYB3D8BBWE",
+        )
+        .unwrap();
         assert_eq!(identity.architecture(), "x64");
         assert_eq!(identity.publisher_id(), "8wekyb3d8bbwe");
         assert_eq!(
             identity.full_name(),
             "Microsoft.MinecraftUWP_1.21.12004.0_x64__8wekyb3d8bbwe"
         );
-        assert_eq!(identity.family_name(), "Microsoft.MinecraftUWP_8wekyb3d8bbwe");
-        assert_eq!(identity.package_file_name(), "Microsoft.MinecraftUWP_1.21.12004.0_x64__8wekyb3d8bbwe.msixvc");
+        assert_eq!(
+            identity.family_name(),
+            "Microsoft.MinecraftUWP_8wekyb3d8bbwe"
+        );
+        assert_eq!(
+            identity.package_file_name(),
+            "Microsoft.MinecraftUWP_1.21.12004.0_x64__8wekyb3d8bbwe.msixvc"
+        );
 
         let parsed = GdkPackageIdentity::parse(&identity.full_name()).unwrap();
         assert_eq!(parsed, identity);
@@ -304,11 +334,19 @@ mod tests {
     #[test]
     fn invalid_identities_are_rejected() {
         // Resource package (non-empty resource id).
-        assert!(GdkPackageIdentity::parse("Microsoft.MinecraftUWP_1.21.12004.0_x64_scale-100_8wekyb3d8bbwe").is_none());
+        assert!(GdkPackageIdentity::parse(
+            "Microsoft.MinecraftUWP_1.21.12004.0_x64_scale-100_8wekyb3d8bbwe"
+        )
+        .is_none());
         // Neutral architecture.
-        assert!(GdkPackageIdentity::parse("Microsoft.MinecraftUWP_1.21.12004.0_neutral__8wekyb3d8bbwe").is_none());
+        assert!(GdkPackageIdentity::parse(
+            "Microsoft.MinecraftUWP_1.21.12004.0_neutral__8wekyb3d8bbwe"
+        )
+        .is_none());
         // Wrong field count / three-part version.
-        assert!(GdkPackageIdentity::parse("Microsoft.MinecraftUWP_1.21_x64__8wekyb3d8bbwe").is_none());
+        assert!(
+            GdkPackageIdentity::parse("Microsoft.MinecraftUWP_1.21_x64__8wekyb3d8bbwe").is_none()
+        );
         assert!(GdkPackageIdentity::parse("").is_none());
         assert!(GdkPackageIdentity::new("", [1, 0, 0, 0], "x64", "pub").is_err());
         assert!(GdkPackageIdentity::new("n", [1, 0, 0, 0], " ", "pub").is_err());
@@ -325,9 +363,13 @@ mod tests {
 
     #[test]
     fn install_record_round_trips() {
-        let package =
-            GdkPackageIdentity::new("Microsoft.MinecraftUWP", [1, 21, 12004, 0], "x64", "8wekyb3d8bbwe")
-                .unwrap();
+        let package = GdkPackageIdentity::new(
+            "Microsoft.MinecraftUWP",
+            [1, 21, 12004, 0],
+            "x64",
+            "8wekyb3d8bbwe",
+        )
+        .unwrap();
         let mut version = Version::new("uuid-1", "pkg", "1.21.120.4", VersionType::Release, "x64");
         version.package_type = crate::model::PackageType::Gdk;
         version.required_gdk_package = Some(package.clone());
@@ -336,7 +378,10 @@ mod tests {
         let json = Json::parse(&record.to_json().to_pretty()).unwrap();
         let parsed = InstallRecord::from_json(&json).unwrap();
         // The timestamp is generated when the record is created, so compare the stable parts.
-        assert_eq!(parsed.installed_package_full_name, record.installed_package_full_name);
+        assert_eq!(
+            parsed.installed_package_full_name,
+            record.installed_package_full_name
+        );
         assert_eq!(parsed.minecraft_version, "1.21.120.4");
         assert!(parsed.documents(&package));
     }

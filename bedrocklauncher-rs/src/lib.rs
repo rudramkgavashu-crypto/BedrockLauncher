@@ -5,6 +5,7 @@
 //! (`src/main.rs`) and by any future front end:
 //!
 //! ```text
+//! cli      command line parsing and the maintenance commands
 //! config   file locations (%APPDATA%\.minecraft_bedrock), settings
 //! model    versions, GDK package identities, installations, profiles and their JSON shapes
 //! net      HTTP transport abstraction, catalogue sources, offline cache
@@ -20,6 +21,7 @@
 #![warn(missing_debug_implementations)]
 
 pub mod app;
+pub mod cli;
 pub mod config;
 pub mod error;
 pub mod launcher;
@@ -42,7 +44,7 @@ pub const PRODUCT_NAME: &str = "BedrockLauncher";
 
 /// One-line identification, e.g. `BedrockLauncher 2.0.0 (rust)`.
 pub fn version_line() -> String {
-    format!("{} {} (rust)", PRODUCT_NAME, VERSION)
+    format!("{PRODUCT_NAME} {VERSION} (rust)")
 }
 
 #[cfg(test)]

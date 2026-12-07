@@ -24,7 +24,9 @@ pub struct CachedDocument {
 
 impl CachedDocument {
     pub fn age_seconds(&self) -> i64 {
-        Timestamp::now().seconds().saturating_sub(self.fetched_at.seconds())
+        Timestamp::now()
+            .seconds()
+            .saturating_sub(self.fetched_at.seconds())
     }
 
     /// True when the copy is older than `max_age_seconds`.
@@ -78,10 +80,12 @@ impl RemoteCache {
         fs::create_dir_all(&self.root)?;
         let path = self.document_path(&document.url);
         let temporary = path.with_extension("cache.tmp");
-        std::fs::write(&temporary, encoded)
-            .map_err(|error| crate::error::Error::io(format!("could not write {}", temporary.display()), error))?;
-        std::fs::rename(&temporary, &path)
-            .map_err(|error| crate::error::Error::io(format!("could not replace {}", path.display()), error))
+        std::fs::write(&temporary, encoded).map_err(|error| {
+            crate::error::Error::io(format!("could not write {}", temporary.display()), error)
+        })?;
+        std::fs::rename(&temporary, &path).map_err(|error| {
+            crate::error::Error::io(format!("could not replace {}", path.display()), error)
+        })
     }
 
     pub fn remove(&self, url: &str) -> Result<()> {
@@ -105,22 +109,23 @@ impl RemoteCache {
                         return Ok((cached, false));
                     }
                     return Err(crate::error::Error::network(format!(
-                        "{} answered 304 but nothing is cached",
-                        url
+                        "{url} answered 304 but nothing is cached"
                     )));
                 }
                 let document = from_response(url, &response)
-                    .map_err(|error| error.context(format!("reading {}", url)))?;
+                    .map_err(|error| error.context(format!("reading {url}")))?;
                 // A cache failure must not fail the request: the document is already in memory.
                 let _ = self.put(&document);
                 Ok((document, false))
             }
             Err(error) => match self.get(url) {
                 Some(cached) => {
-                    crate::log::warn(format!("{} is unavailable ({}); using the cached copy", url, error));
+                    crate::log::warn(format!(
+                        "{url} is unavailable ({error}); using the cached copy"
+                    ));
                     Ok((cached, true))
                 }
-                None => Err(error.context(format!("fetching {}", url))),
+                None => Err(error.context(format!("fetching {url}"))),
             },
         }
     }
@@ -154,7 +159,11 @@ fn decode(raw: &[u8]) -> Option<CachedDocument> {
             .and_then(Timestamp::parse_iso8601)
             .unwrap_or(Timestamp::EPOCH),
         etag: meta.opt_str("etag").ok().flatten().map(str::to_owned),
-        last_modified: meta.opt_str("lastModified").ok().flatten().map(str::to_owned),
+        last_modified: meta
+            .opt_str("lastModified")
+            .ok()
+            .flatten()
+            .map(str::to_owned),
         body: body.to_owned(),
     })
 }
@@ -188,7 +197,11 @@ mod tests {
 
     fn scratch(name: &str) -> PathBuf {
         let mut path = std::env::temp_dir();
-        path.push(format!("bedrocklauncher-cache-{}-{}", std::process::id(), name));
+        path.push(format!(
+            "bedrocklauncher-cache-{}-{}",
+            std::process::id(),
+            name
+        ));
         let _ = std::fs::remove_dir_all(&path);
         path
     }
@@ -227,7 +240,9 @@ mod tests {
         assert!(stale);
 
         // Nothing cached and no transport -> error.
-        assert!(cache.fetch(&transport, "https://example.com/other").is_err());
+        assert!(cache
+            .fetch(&transport, "https://example.com/other")
+            .is_err());
         let _ = std::fs::remove_dir_all(&root);
     }
 

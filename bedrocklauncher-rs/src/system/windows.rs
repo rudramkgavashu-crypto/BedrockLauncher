@@ -48,6 +48,7 @@ impl RegisteredPackage {
 }
 
 /// Runs a fixed set of deployment operations.
+#[allow(missing_debug_implementations)] // holds trait objects (runner, transport)
 pub struct PackageDeployer<'a> {
     runner: &'a dyn CommandRunner,
 }
@@ -76,7 +77,10 @@ impl<'a> PackageDeployer<'a> {
     pub fn install_package(&self, package: &Path, loose: bool) -> Result<()> {
         let path = package.display().to_string();
         let script = if loose {
-            format!("Add-AppxPackage -Register {} -DisableDevelopmentMode:$false", ps(&(path.clone() + "\\AppxManifest.xml")))
+            format!(
+                "Add-AppxPackage -Register {} -DisableDevelopmentMode:$false",
+                ps(&(path.clone() + "\\AppxManifest.xml"))
+            )
         } else {
             format!("Add-AppxPackage -Path {}", ps(&path))
         };
@@ -98,14 +102,20 @@ impl<'a> PackageDeployer<'a> {
     /// Installs a downloaded GDK package.
     pub fn install_gdk_package(&self, package: &Path) -> Result<()> {
         if !package.exists() {
-            return Err(Error::not_found(format!("{} does not exist", package.display())));
+            return Err(Error::not_found(format!(
+                "{} does not exist",
+                package.display()
+            )));
         }
         self.install_package(package, false)
     }
 
     /// Removes a package by full name (`Remove-AppxPackage`, current user only).
     pub fn remove_package(&self, full_name: &str) -> Result<()> {
-        let script = format!("Remove-AppxPackage -Package {} -ErrorAction Stop", ps(full_name));
+        let script = format!(
+            "Remove-AppxPackage -Package {} -ErrorAction Stop",
+            ps(full_name)
+        );
         run_powershell(self.runner, &script).map(|_| ())
     }
 
@@ -122,15 +132,12 @@ impl<'a> PackageDeployer<'a> {
         for _ in 0..attempts.max(1) {
             match self.list_packages(&identity.family_name()) {
                 Ok(packages) => {
-                    if let Some(found) = packages
-                        .iter()
-                        .find(|package| {
-                            package
-                                .identity()
-                                .map(|parsed| &parsed == identity)
-                                .unwrap_or(false)
-                        })
-                    {
+                    if let Some(found) = packages.iter().find(|package| {
+                        package
+                            .identity()
+                            .map(|parsed| &parsed == identity)
+                            .unwrap_or(false)
+                    }) {
                         return Ok(found.clone());
                     }
                     last_error = None;
@@ -149,7 +156,8 @@ impl<'a> PackageDeployer<'a> {
 
     /// Activates an application through its protocol handler.
     pub fn activate_uri(&self, uri: &str) -> Result<()> {
-        self.runner.spawn_detached("explorer.exe", &[uri.to_owned()])
+        self.runner
+            .spawn_detached("explorer.exe", &[uri.to_owned()])
     }
 
     /// Opens a folder in Explorer.
@@ -176,7 +184,12 @@ pub fn parse_package_list(output: &str) -> Vec<RegisteredPackage> {
             if full_name.is_empty() || family_name.is_empty() {
                 return None;
             }
-            Some(RegisteredPackage { full_name, family_name, install_location, architecture })
+            Some(RegisteredPackage {
+                full_name,
+                family_name,
+                install_location,
+                architecture,
+            })
         })
         .collect()
 }
@@ -197,7 +210,10 @@ pub fn supports_editor(version: &Version) -> bool {
         VersionType::Preview => crate::model::version::FIRST_EDITOR_PREVIEW,
         _ => crate::model::version::FIRST_EDITOR_RELEASE,
     };
-    match (version.number(), crate::util::text::VersionNumber::parse_prefix(minimum)) {
+    match (
+        version.number(),
+        crate::util::text::VersionNumber::parse_prefix(minimum),
+    ) {
         (Some(number), Some(minimum)) => number >= minimum,
         _ => false,
     }
@@ -283,14 +299,23 @@ mod tests {
     use std::path::Path;
 
     fn identity() -> GdkPackageIdentity {
-        GdkPackageIdentity::new("Microsoft.MinecraftUWP", [1, 21, 12004, 0], "x64", "8wekyb3d8bbwe").unwrap()
+        GdkPackageIdentity::new(
+            "Microsoft.MinecraftUWP",
+            [1, 21, 12004, 0],
+            "x64",
+            "8wekyb3d8bbwe",
+        )
+        .unwrap()
     }
 
     #[test]
     fn uris_and_editor_support() {
         assert_eq!(launch_uri(VersionType::Release), "minecraft:");
         assert_eq!(launch_uri(VersionType::Preview), "minecraft-preview:");
-        assert_eq!(editor_uri(VersionType::Preview), "minecraft-preview://creator/?Editor=true");
+        assert_eq!(
+            editor_uri(VersionType::Preview),
+            "minecraft-preview://creator/?Editor=true"
+        );
 
         let new_release = Version::new("a", "a", "1.21.50", VersionType::Release, "x64");
         assert!(supports_editor(&new_release));
@@ -298,7 +323,13 @@ mod tests {
         assert!(!supports_editor(&old_release));
         let preview = Version::new("c", "c", "1.19.80.20", VersionType::Preview, "x64");
         assert!(supports_editor(&preview));
-        assert!(!supports_editor(&Version::new("d", "d", "wat", VersionType::Release, "x64")));
+        assert!(!supports_editor(&Version::new(
+            "d",
+            "d",
+            "wat",
+            VersionType::Release,
+            "x64"
+        )));
     }
 
     #[test]
@@ -307,7 +338,10 @@ mod tests {
         let packages = parse_package_list(output);
         assert_eq!(packages.len(), 1);
         assert_eq!(packages[0].architecture, "x64");
-        assert_eq!(packages[0].install_location(), Some("C:\\Program Files\\WindowsApps\\x"));
+        assert_eq!(
+            packages[0].install_location(),
+            Some("C:\\Program Files\\WindowsApps\\x")
+        );
         assert_eq!(packages[0].identity(), Some(identity()));
         assert!(parse_package_list("junk").is_empty());
     }
@@ -322,7 +356,10 @@ mod tests {
 
         deployer.register_loose_package(&directory).unwrap();
         let invocations = runner.invocations();
-        assert!(invocations[0].1.iter().any(|arg| arg.contains("Add-AppxPackage -Register")));
+        assert!(invocations[0]
+            .1
+            .iter()
+            .any(|arg| arg.contains("Add-AppxPackage -Register")));
 
         let empty = std::env::temp_dir().join("bedrocklauncher-empty-register");
         std::fs::create_dir_all(&empty).unwrap();
@@ -335,7 +372,9 @@ mod tests {
     fn gdk_install_requires_the_file() {
         let runner = ScriptedRunner::new();
         let deployer = PackageDeployer::new(&runner);
-        assert!(deployer.install_gdk_package(Path::new("/nope/x.msixvc")).is_err());
+        assert!(deployer
+            .install_gdk_package(Path::new("/nope/x.msixvc"))
+            .is_err());
 
         let file = std::env::temp_dir().join("bedrocklauncher-test.msixvc");
         std::fs::write(&file, b"x").unwrap();
@@ -349,7 +388,11 @@ mod tests {
         let runner = ScriptedRunner::new();
         runner.respond(
             "Add-AppxPackage",
-            ProcessOutput { status: 1, stdout: String::new(), stderr: "0x80073CF3".to_owned() },
+            ProcessOutput {
+                status: 1,
+                stdout: String::new(),
+                stderr: "0x80073CF3".to_owned(),
+            },
         );
         let deployer = PackageDeployer::new(&runner);
         let file = std::env::temp_dir().join("bedrocklauncher-fail.msixvc");
@@ -398,7 +441,10 @@ mod tests {
         };
         assert!(validate_install(&identity(), &mismatch, "").is_err());
 
-        let no_location = RegisteredPackage { install_location: String::new(), ..installed };
+        let no_location = RegisteredPackage {
+            install_location: String::new(),
+            ..installed
+        };
         assert!(validate_install(&identity(), &no_location, "").is_err());
     }
 

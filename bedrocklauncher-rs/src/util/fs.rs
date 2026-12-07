@@ -16,10 +16,13 @@ pub fn read_to_string(path: impl AsRef<Path>) -> Result<String> {
 /// Reads a UTF-8 text file, returning `None` when it does not exist.
 pub fn read_to_string_if_exists(path: impl AsRef<Path>) -> Result<Option<String>> {
     let path = path.as_ref();
-    match read_to_string(path) {
+    match fs::read_to_string(path) {
         Ok(text) => Ok(Some(text)),
-        Err(error) if error.kind() == crate::error::ErrorKind::NotFound => Ok(None),
-        Err(error) => Err(error),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(Error::io(
+            format!("could not read {}", path.display()),
+            error,
+        )),
     }
 }
 
@@ -42,12 +45,15 @@ pub fn write_atomic(path: impl AsRef<Path>, contents: &str) -> Result<()> {
 
     let temporary = temporary_path(path);
     {
-        let mut file = fs::File::create(&temporary)
-            .map_err(|error| Error::io(format!("could not create {}", temporary.display()), error))?;
-        file.write_all(contents.as_bytes())
-            .map_err(|error| Error::io(format!("could not write {}", temporary.display()), error))?;
-        file.sync_all()
-            .map_err(|error| Error::io(format!("could not flush {}", temporary.display()), error))?;
+        let mut file = fs::File::create(&temporary).map_err(|error| {
+            Error::io(format!("could not create {}", temporary.display()), error)
+        })?;
+        file.write_all(contents.as_bytes()).map_err(|error| {
+            Error::io(format!("could not write {}", temporary.display()), error)
+        })?;
+        file.sync_all().map_err(|error| {
+            Error::io(format!("could not flush {}", temporary.display()), error)
+        })?;
     }
 
     // Windows `rename` refuses to replace an existing file, so the destination is removed first.
@@ -56,7 +62,10 @@ pub fn write_atomic(path: impl AsRef<Path>, contents: &str) -> Result<()> {
     if path.exists() {
         if let Err(error) = fs::remove_file(path) {
             let _ = fs::remove_file(&temporary);
-            return Err(Error::io(format!("could not replace {}", path.display()), error));
+            return Err(Error::io(
+                format!("could not replace {}", path.display()),
+                error,
+            ));
         }
     }
 
@@ -82,7 +91,10 @@ pub fn remove_file_if_exists(path: impl AsRef<Path>) -> Result<bool> {
     match fs::remove_file(path) {
         Ok(()) => Ok(true),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
-        Err(error) => Err(Error::io(format!("could not delete {}", path.display()), error)),
+        Err(error) => Err(Error::io(
+            format!("could not delete {}", path.display()),
+            error,
+        )),
     }
 }
 
@@ -95,9 +107,16 @@ pub fn copy(source: impl AsRef<Path>, destination: impl AsRef<Path>) -> Result<(
             create_dir_all(parent)?;
         }
     }
-    fs::copy(source, destination)
-        .map(|_| ())
-        .map_err(|error| Error::io(format!("could not copy {} to {}", source.display(), destination.display()), error))
+    fs::copy(source, destination).map(|_| ()).map_err(|error| {
+        Error::io(
+            format!(
+                "could not copy {} to {}",
+                source.display(),
+                destination.display()
+            ),
+            error,
+        )
+    })
 }
 
 /// Total size of all regular files below `path`, in bytes. Missing directories report `0`.
@@ -139,7 +158,7 @@ pub fn format_size(bytes: u64) -> String {
     let text = if value.fract() == 0.0 {
         format!("{}", value as u64)
     } else {
-        format!("{:.2}", value)
+        format!("{value:.2}")
             .trim_end_matches('0')
             .trim_end_matches('.')
             .to_owned()
@@ -154,7 +173,11 @@ mod tests {
 
     fn scratch(name: &str) -> PathBuf {
         let mut path = env::temp_dir();
-        path.push(format!("bedrocklauncher-test-{}-{}", std::process::id(), name));
+        path.push(format!(
+            "bedrocklauncher-test-{}-{}",
+            std::process::id(),
+            name
+        ));
         let _ = fs::remove_dir_all(&path);
         path
     }
@@ -193,8 +216,11 @@ mod tests {
     fn sizes_are_human_readable() {
         assert_eq!(format_size(0), "0 B");
         assert_eq!(format_size(512), "512 B");
-        assert_eq!(format_size(1536), "1.50 KB");
+        assert_eq!(format_size(1536), "1.5 KB");
         assert_eq!(format_size(5 * 1024 * 1024), "5 MB");
-        assert_eq!(format_size(3 * 1024 * 1024 * 1024 + 512 * 1024 * 1024), "3.50 GB");
+        assert_eq!(
+            format_size(3 * 1024 * 1024 * 1024 + 512 * 1024 * 1024),
+            "3.5 GB"
+        );
     }
 }

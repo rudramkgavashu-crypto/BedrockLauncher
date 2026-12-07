@@ -8,8 +8,8 @@ use std::path::Path;
 
 use crate::error::Result;
 use crate::model::InstallationSort;
-use crate::util::json::Json;
 use crate::util::fs;
+use crate::util::json::Json;
 
 /// Known theme names (the file names of the bundled theme images).
 pub const DEFAULT_THEME: &str = "LatestUpdate";
@@ -94,27 +94,43 @@ impl Settings {
 
     /// The `PortableMode` member is `true` for a `settings.json` that does not exist yet.
     pub fn to_json(&self) -> Json {
-        crate::util::json::object(
-            [
-                ("AnimatePageTransitions", Json::from(self.animate_page_transitions)),
-                ("ShowBetas", Json::from(self.show_betas)),
-                ("ShowReleases", Json::from(self.show_releases)),
-                ("ShowPreviews", Json::from(self.show_previews)),
-                ("ShowUWP", Json::from(self.show_uwp)),
-                ("ShowGDK", Json::from(self.show_gdk)),
-                ("InstallationsSortMode", Json::from(self.installations_sort_mode as i64)),
-                ("FetchVersionsFromMicrosoftStore", Json::from(self.fetch_versions_from_store)),
-                ("CurrentTheme", Json::from(self.current_theme.as_str())),
-                ("KeepLauncherOpen", Json::from(self.keep_launcher_open)),
-                ("KeepAppx", Json::from(self.keep_appx)),
-                ("PortableMode", Json::from(self.portable_mode)),
-                ("FixedDirectory", Json::from(self.fixed_directory.as_str())),
-                ("IsFirstLaunch", Json::from(self.is_first_launch)),
-                ("CurrentInstallationUUID", Json::from(self.current_installation_uuid.as_str())),
-                ("CurrentProfileUUID", Json::from(self.current_profile_uuid.as_str())),
-                ("CurrentInsiderAccountIndex", Json::from(self.current_insider_account_index)),
-            ],
-        )
+        crate::util::json::object([
+            (
+                "AnimatePageTransitions",
+                Json::from(self.animate_page_transitions),
+            ),
+            ("ShowBetas", Json::from(self.show_betas)),
+            ("ShowReleases", Json::from(self.show_releases)),
+            ("ShowPreviews", Json::from(self.show_previews)),
+            ("ShowUWP", Json::from(self.show_uwp)),
+            ("ShowGDK", Json::from(self.show_gdk)),
+            (
+                "InstallationsSortMode",
+                Json::from(self.installations_sort_mode as i64),
+            ),
+            (
+                "FetchVersionsFromMicrosoftStore",
+                Json::from(self.fetch_versions_from_store),
+            ),
+            ("CurrentTheme", Json::from(self.current_theme.as_str())),
+            ("KeepLauncherOpen", Json::from(self.keep_launcher_open)),
+            ("KeepAppx", Json::from(self.keep_appx)),
+            ("PortableMode", Json::from(self.portable_mode)),
+            ("FixedDirectory", Json::from(self.fixed_directory.as_str())),
+            ("IsFirstLaunch", Json::from(self.is_first_launch)),
+            (
+                "CurrentInstallationUUID",
+                Json::from(self.current_installation_uuid.as_str()),
+            ),
+            (
+                "CurrentProfileUUID",
+                Json::from(self.current_profile_uuid.as_str()),
+            ),
+            (
+                "CurrentInsiderAccountIndex",
+                Json::from(self.current_insider_account_index),
+            ),
+        ])
     }
 
     /// Reads settings, ignoring members with an unexpected type so one bad value does not lock
@@ -125,21 +141,21 @@ impl Settings {
 
         macro_rules! boolean {
             ($field:ident, $key:literal) => {
-                if let Some(value) = lookup($key).and_then(|value| value.opt_bool($key).ok().flatten()) {
+                if let Some(value) = lookup($key).and_then(|value| value.as_bool()) {
                     settings.$field = value;
                 }
             };
         }
         macro_rules! text {
             ($field:ident, $key:literal) => {
-                if let Some(value) = lookup($key).and_then(|value| value.opt_str($key).ok().flatten()) {
+                if let Some(value) = lookup($key).and_then(|value| value.as_str()) {
                     settings.$field = value.to_owned();
                 }
             };
         }
         macro_rules! integer {
             ($field:ident, $key:literal) => {
-                if let Some(value) = lookup($key).and_then(|value| value.opt_i64($key).ok().flatten()) {
+                if let Some(value) = lookup($key).and_then(|value| value.as_i64()) {
                     settings.$field = value;
                 }
             };
@@ -161,7 +177,7 @@ impl Settings {
         text!(current_installation_uuid, "CurrentInstallationUUID");
         text!(current_profile_uuid, "CurrentProfileUUID");
         integer!(current_insider_account_index, "CurrentInsiderAccountIndex");
-        if let Some(value) = lookup("InstallationsSortMode").and_then(|value| value.opt_i64("InstallationsSortMode").ok().flatten()) {
+        if let Some(value) = lookup("InstallationsSortMode").and_then(|value| value.as_i64()) {
             settings.installations_sort_mode = InstallationSort::from_number(value);
         }
 
@@ -218,13 +234,17 @@ mod tests {
         assert_eq!(settings.current_theme, DEFAULT_THEME);
         assert!(settings.keep_appx);
         assert!(!settings.portable_mode);
-        assert_eq!(settings.installations_sort_mode, InstallationSort::LatestPlayed);
+        assert_eq!(
+            settings.installations_sort_mode,
+            InstallationSort::LatestPlayed
+        );
         assert!(settings.is_first_launch(0));
     }
 
     #[test]
     fn unknown_and_bad_members_are_tolerated() {
-        let json = Json::parse(r#"{"CurrentTheme":"NetherUpdate","ShowBetas":"yes","Extra":1}"#).unwrap();
+        let json =
+            Json::parse(r#"{"CurrentTheme":"NetherUpdate","ShowBetas":"yes","Extra":1}"#).unwrap();
         let settings = Settings::from_json(&json);
         // "yes" is not a boolean -> default (true) is kept.
         assert!(settings.show_betas);
@@ -233,12 +253,14 @@ mod tests {
 
     #[test]
     fn settings_round_trip() {
-        let mut settings = Settings::default();
-        settings.show_betas = false;
-        settings.portable_mode = true;
-        settings.current_theme = "TrailsAndTales".to_owned();
-        settings.installations_sort_mode = InstallationSort::Name;
-        settings.current_insider_account_index = 3;
+        let settings = Settings {
+            show_betas: false,
+            portable_mode: true,
+            current_theme: "TrailsAndTales".to_owned(),
+            installations_sort_mode: InstallationSort::Name,
+            current_insider_account_index: 3,
+            ..Settings::default()
+        };
         let text = settings.to_json_text();
         let reloaded = Settings::from_json(&Json::parse(&text).unwrap());
         assert_eq!(reloaded, settings);
@@ -253,8 +275,10 @@ mod tests {
         assert_eq!(Settings::load(&path).unwrap(), Settings::default());
         fs::write_atomic(&path, "{ broken").unwrap();
         assert_eq!(Settings::load(&path).unwrap(), Settings::default());
-        let mut settings = Settings::default();
-        settings.keep_launcher_open = true;
+        let settings = Settings {
+            keep_launcher_open: true,
+            ..Settings::default()
+        };
         settings.save(&path).unwrap();
         assert!(Settings::load(&path).unwrap().keep_launcher_open);
         let _ = std::fs::remove_dir_all(&root);
@@ -264,18 +288,22 @@ mod tests {
     fn first_launch_rules() {
         let settings = Settings::default();
         assert!(settings.is_first_launch(0));
-        let mut settings = Settings::default();
-        settings.is_first_launch = false;
-        settings.current_profile_uuid = "abc".to_owned();
+        let settings = Settings {
+            is_first_launch: false,
+            current_profile_uuid: "abc".to_owned(),
+            ..Settings::default()
+        };
         assert!(!settings.is_first_launch(1));
         assert!(settings.is_first_launch(0));
     }
 
     #[test]
     fn visibility_filters() {
-        let mut settings = Settings::default();
-        settings.show_gdk = false;
-        settings.show_previews = false;
+        let settings = Settings {
+            show_gdk: false,
+            show_previews: false,
+            ..Settings::default()
+        };
         let uwp_release = Version::new("a", "a", "1.21.1.0", VersionType::Release, "x64");
         let mut gdk = Version::new("b", "b", "1.21.120.4", VersionType::Release, "x64");
         gdk.package_type = PackageType::Gdk;

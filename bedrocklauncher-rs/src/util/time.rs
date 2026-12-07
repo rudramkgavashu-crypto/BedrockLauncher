@@ -25,7 +25,9 @@ impl Timestamp {
     /// Current wall clock time. A clock set before 1970 is clamped to the epoch.
     pub fn now() -> Self {
         match SystemTime::now().duration_since(UNIX_EPOCH) {
-            Ok(duration) => Timestamp { seconds: duration.as_secs() as i64 },
+            Ok(duration) => Timestamp {
+                seconds: duration.as_secs() as i64,
+            },
             Err(error) => {
                 let seconds = error.duration().as_secs() as i64;
                 Timestamp { seconds: -seconds }
@@ -40,43 +42,51 @@ impl Timestamp {
     /// ISO-8601 with second precision and a `Z` suffix, e.g. `2026-12-07T11:47:24Z`.
     pub fn to_iso8601(&self) -> String {
         let (year, month, day, hour, minute, second) = self.civil();
-        format!(
-            "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}Z",
-            year, month, day, hour, minute, second
-        )
+        format!("{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}Z")
     }
 
     /// Compact form for log lines, e.g. `2026-12-07 11:47:24`.
     pub fn to_log_stamp(&self) -> String {
         let (year, month, day, hour, minute, second) = self.civil();
-        format!(
-            "{:04}-{:02}-{:02} {:02}:{:02}:{:02}",
-            year, month, day, hour, minute, second
-        )
+        format!("{year:04}-{month:02}-{day:02} {hour:02}:{minute:02}:{second:02}")
     }
 
     /// Parses the ISO-8601 form written by [`Timestamp::to_iso8601`]. Returns `None` for any
     /// other layout so malformed records are treated as "no timestamp".
     pub fn parse_iso8601(text: &str) -> Option<Timestamp> {
         let bytes = text.as_bytes();
-        if bytes.len() != 20 || bytes[4] != b'-' || bytes[7] != b'-' || bytes[10] != b'T'
-            || bytes[13] != b':' || bytes[16] != b':' || bytes[19] != b'Z'
+        if bytes.len() != 20
+            || bytes[4] != b'-'
+            || bytes[7] != b'-'
+            || bytes[10] != b'T'
+            || bytes[13] != b':'
+            || bytes[16] != b':'
+            || bytes[19] != b'Z'
         {
             return None;
         }
-        let number = |range: std::ops::Range<usize>| -> Option<i64> {
-            text.get(range)?.parse::<i64>().ok()
-        };
+        let number =
+            |range: std::ops::Range<usize>| -> Option<i64> { text.get(range)?.parse::<i64>().ok() };
         let year = number(0..4)?;
         let month = number(5..7)?;
         let day = number(8..10)?;
         let hour = number(11..13)?;
         let minute = number(14..16)?;
         let second = number(17..19)?;
-        if !(1..=12).contains(&month) || !(1..=31).contains(&day) || hour > 23 || minute > 59 || second > 60 {
+        if !(1..=12).contains(&month)
+            || !(1..=31).contains(&day)
+            || hour > 23
+            || minute > 59
+            || second > 60
+        {
             return None;
         }
-        Some(Timestamp { seconds: days_from_civil(year, month, day) * 86_400 + hour * 3600 + minute * 60 + second })
+        Some(Timestamp {
+            seconds: days_from_civil(year, month, day) * 86_400
+                + hour * 3600
+                + minute * 60
+                + second,
+        })
     }
 
     /// `(year, month, day, hour, minute, second)` in UTC.
@@ -102,12 +112,17 @@ fn civil_from_days(days: i64) -> (i64, u32, u32) {
     let z = days + 719_468;
     let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
     let day_of_era = z - era * 146_097; // [0, 146096]
-    let year_of_era = (day_of_era - day_of_era / 1460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
+    let year_of_era =
+        (day_of_era - day_of_era / 1460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
     let year = year_of_era + era * 400;
     let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
     let month_piece = (5 * day_of_year + 2) / 153;
     let day = (day_of_year - (153 * month_piece + 2) / 5 + 1) as u32;
-    let month = (if month_piece < 10 { month_piece + 3 } else { month_piece - 9 }) as u32;
+    let month = (if month_piece < 10 {
+        month_piece + 3
+    } else {
+        month_piece - 9
+    }) as u32;
     let year = if month <= 2 { year + 1 } else { year };
     (year, month, day)
 }
@@ -138,7 +153,10 @@ mod tests {
         // 2026-12-07T11:47:24Z - checked against the civil-date algorithm both ways.
         let stamp = Timestamp::parse_iso8601("2026-12-07T11:47:24Z").unwrap();
         assert_eq!(stamp.seconds(), 1_796_644_044);
-        assert_eq!(Timestamp::from_seconds(stamp.seconds()).to_iso8601(), "2026-12-07T11:47:24Z");
+        assert_eq!(
+            Timestamp::from_seconds(stamp.seconds()).to_iso8601(),
+            "2026-12-07T11:47:24Z"
+        );
 
         // Leap day.
         let stamp = Timestamp::parse_iso8601("2024-02-29T23:59:59Z").unwrap();
@@ -160,8 +178,16 @@ mod tests {
             let stamp = Timestamp::parse_iso8601(text).expect(text);
             assert_eq!(stamp.to_iso8601(), text);
         }
-        for bad in ["2026-12-07 11:47:24", "2026-12-07T11:47:24", "x", "9999-99-99T99:99:99Z"] {
-            assert!(Timestamp::parse_iso8601(bad).is_none(), "expected {:?} to fail", bad);
+        for bad in [
+            "2026-12-07 11:47:24",
+            "2026-12-07T11:47:24",
+            "x",
+            "9999-99-99T99:99:99Z",
+        ] {
+            assert!(
+                Timestamp::parse_iso8601(bad).is_none(),
+                "expected {bad:?} to fail"
+            );
         }
     }
 
@@ -169,7 +195,10 @@ mod tests {
     fn negative_times_round_trip() {
         let stamp = Timestamp::from_seconds(-86_400);
         assert_eq!(stamp.to_iso8601(), "1969-12-31T00:00:00Z");
-        assert_eq!(Timestamp::parse_iso8601("1969-12-31T00:00:00Z").unwrap(), stamp);
+        assert_eq!(
+            Timestamp::parse_iso8601("1969-12-31T00:00:00Z").unwrap(),
+            stamp
+        );
     }
 
     #[test]

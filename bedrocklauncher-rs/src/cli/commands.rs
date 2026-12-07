@@ -14,6 +14,7 @@ use crate::system::process::CommandRunner;
 use crate::util::fs;
 
 /// Everything a command needs; passing it in keeps [`run`] testable.
+#[allow(missing_debug_implementations)] // holds trait objects (runner, transport)
 pub struct Context<'a> {
     pub executable_dir: PathBuf,
     pub runner: &'a dyn CommandRunner,
@@ -21,8 +22,16 @@ pub struct Context<'a> {
 }
 
 impl<'a> Context<'a> {
-    pub fn new(executable_dir: impl Into<PathBuf>, runner: &'a dyn CommandRunner, transport: Option<&'a dyn Transport>) -> Context<'a> {
-        Context { executable_dir: executable_dir.into(), runner, transport }
+    pub fn new(
+        executable_dir: impl Into<PathBuf>,
+        runner: &'a dyn CommandRunner,
+        transport: Option<&'a dyn Transport>,
+    ) -> Context<'a> {
+        Context {
+            executable_dir: executable_dir.into(),
+            runner,
+            transport,
+        }
     }
 
     /// Opens the launcher state, applying the command line overrides.
@@ -30,17 +39,32 @@ impl<'a> Context<'a> {
     /// This never creates profiles: listing and diagnostics stay side-effect free. Commands that
     /// need a profile (launch, install) go through [`Context::open`].
     fn open_app(&self, cli: &Cli) -> Result<App<'a>> {
-        let probe = LauncherPaths::new(&self.executable_dir, false, "", LauncherPaths::appdata_directory());
-        let mut settings = Settings::load(&probe.settings_file())?;
+        // `--portable` moves the whole data folder next to the executable, so the settings are
+        // read from there; otherwise the per-user folder (or `--data`) is authoritative.
+        let portable_probe = LauncherPaths::new(&self.executable_dir, true, "", None);
+        let probe = LauncherPaths::new(
+            &self.executable_dir,
+            false,
+            "",
+            LauncherPaths::appdata_directory(),
+        );
+        let portable_requested = cli.portable.unwrap_or(false);
+        let mut settings = if portable_requested || portable_probe.settings_file().exists() {
+            Settings::load(&portable_probe.settings_file())?
+        } else {
+            Settings::load(&probe.settings_file())?
+        };
         crate::app::apply_overrides(&mut settings, cli.portable, None);
 
-        let data_root = match &cli.data_directory {
-            Some(directory) => Some(directory.clone()),
-            None => None,
-        };
+        let data_root = cli.data_directory.clone();
 
         let paths = match data_root {
-            Some(directory) => LauncherPaths::new(&self.executable_dir, false, &directory.display().to_string(), None),
+            Some(directory) => LauncherPaths::new(
+                &self.executable_dir,
+                false,
+                &directory.display().to_string(),
+                None,
+            ),
             None => LauncherPaths::new(
                 &self.executable_dir,
                 settings.portable_mode,
@@ -58,7 +82,14 @@ impl<'a> Context<'a> {
         let mut versions = VersionService::new(paths.clone());
         versions.load()?;
 
-        let mut app = App::new(paths, settings, profiles, versions, self.runner, self.transport);
+        let mut app = App::new(
+            paths,
+            settings,
+            profiles,
+            versions,
+            self.runner,
+            self.transport,
+        );
         app.repair_selection_public();
         Ok(app)
     }
@@ -104,10 +135,22 @@ fn execute(cli: &Cli, context: &Context<'_>, command: &Command) -> Result<Comman
                 .line(format!("settings   {}", paths.settings_file().display()))
                 .line(format!("profiles   {}", paths.profiles_file().display()))
                 .line(format!("versions   {}", paths.versions_folder().display()))
-                .line(format!("installations {}", paths.profiles_folder().display()))
-                .line(format!("downloads  {}", paths.data_root().join("downloads").display()))
-                .line(format!("cache      {}", paths.data_root().join("cache").display()))
-                .line(format!("icons      {}", paths.icon_cache_folder().display())))
+                .line(format!(
+                    "installations {}",
+                    paths.profiles_folder().display()
+                ))
+                .line(format!(
+                    "downloads  {}",
+                    paths.data_root().join("downloads").display()
+                ))
+                .line(format!(
+                    "cache      {}",
+                    paths.data_root().join("cache").display()
+                ))
+                .line(format!(
+                    "icons      {}",
+                    paths.icon_cache_folder().display()
+                )))
         }
         Command::Status => {
             let app = context.open_app(cli)?;
@@ -155,13 +198,21 @@ fn execute(cli: &Cli, context: &Context<'_>, command: &Command) -> Result<Comman
                         .installation_version(installation)
                         .map(|version| version.name)
                         .unwrap_or_else(|| "???".to_owned());
-                    let installed = if app.is_installed(uuid, installation) { "installed" } else { "-" };
+                    let installed = if app.is_installed(uuid, installation) {
+                        "installed"
+                    } else {
+                        "-"
+                    };
                     output = output.line(format!(
                         "    {}  [{}]  {} {}",
                         installation.display_label(),
                         version,
                         installed,
-                        if installation.read_only { "(read-only)" } else { "" }
+                        if installation.read_only {
+                            "(read-only)"
+                        } else {
+                            ""
+                        }
                     ));
                 }
             }
@@ -175,7 +226,7 @@ fn execute(cli: &Cli, context: &Context<'_>, command: &Command) -> Result<Comman
             let report = app.refresh_versions()?;
             let mut output = CommandOutput::new().line(report.describe());
             for rejection in report.rejections.iter().take(20) {
-                output = output.line(format!("  {}", rejection));
+                output = output.line(format!("  {rejection}"));
             }
             Ok(output)
         }
@@ -183,13 +234,18 @@ fn execute(cli: &Cli, context: &Context<'_>, command: &Command) -> Result<Comman
             let app = context.open_app(cli)?;
             let cache = app.cache();
             if !*clear {
-                return Ok(CommandOutput::new().line(format!("cache folder: {}", cache.root().display())));
+                return Ok(
+                    CommandOutput::new().line(format!("cache folder: {}", cache.root().display()))
+                );
             }
             let removed = match std::fs::remove_dir_all(cache.root()) {
                 Ok(()) => true,
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,
                 Err(error) => {
-                    return Err(Error::io(format!("could not clear {}", cache.root().display()), error))
+                    return Err(Error::io(
+                        format!("could not clear {}", cache.root().display()),
+                        error,
+                    ))
                 }
             };
             Ok(CommandOutput::new().line(if removed {
@@ -198,12 +254,28 @@ fn execute(cli: &Cli, context: &Context<'_>, command: &Command) -> Result<Comman
                 "the cache was already empty".to_owned()
             }))
         }
-        Command::Install { version, profile, installation } => {
-            install(cli, context, version, profile.as_deref(), installation.as_deref())
-        }
-        Command::Launch { profile, installation, editor } => {
-            launch(cli, context, profile.as_deref(), installation.as_deref(), *editor)
-        }
+        Command::Install {
+            version,
+            profile,
+            installation,
+        } => install(
+            cli,
+            context,
+            version,
+            profile.as_deref(),
+            installation.as_deref(),
+        ),
+        Command::Launch {
+            profile,
+            installation,
+            editor,
+        } => launch(
+            cli,
+            context,
+            profile.as_deref(),
+            installation.as_deref(),
+            *editor,
+        ),
     }
 }
 
@@ -217,16 +289,18 @@ pub fn resolve_version(app: &App<'_>, requested: &str) -> Result<Version> {
     if let Some(version) = app.versions().find(requested) {
         return Ok(version);
     }
-    if let Some(version_type) = VersionType::parse(requested).or_else(|| match requested.to_ascii_lowercase().as_str() {
-        "latest" | "latest_release" => Some(VersionType::Release),
-        "latest_beta" => Some(VersionType::Beta),
-        "latest_preview" => Some(VersionType::Preview),
-        _ => None,
-    }) {
+    if let Some(version_type) =
+        VersionType::parse(requested).or_else(|| match requested.to_ascii_lowercase().as_str() {
+            "latest" | "latest_release" => Some(VersionType::Release),
+            "latest_beta" => Some(VersionType::Beta),
+            "latest_preview" => Some(VersionType::Preview),
+            _ => None,
+        })
+    {
         return app
             .versions()
             .latest(version_type)
-            .ok_or_else(|| Error::not_found(format!("no {} version is known yet", version_type)));
+            .ok_or_else(|| Error::not_found(format!("no {version_type} version is known yet")));
     }
     let matches: Vec<Version> = app
         .versions()
@@ -236,8 +310,7 @@ pub fn resolve_version(app: &App<'_>, requested: &str) -> Result<Version> {
         .collect();
     match matches.len() {
         0 => Err(Error::not_found(format!(
-            "'{}' is not a known version; run 'bedrocklauncher list'",
-            requested
+            "'{requested}' is not a known version; run 'bedrocklauncher list'"
         ))),
         1 => Ok(matches.into_iter().next().expect("one match")),
         _ => {
@@ -245,9 +318,15 @@ pub fn resolve_version(app: &App<'_>, requested: &str) -> Result<Version> {
             matches
                 .iter()
                 .find(|version| version.runs_on_this_machine() && version.is_gdk())
-                .or_else(|| matches.iter().find(|version| version.runs_on_this_machine()))
+                .or_else(|| {
+                    matches
+                        .iter()
+                        .find(|version| version.runs_on_this_machine())
+                })
                 .cloned()
-                .ok_or_else(|| Error::state(format!("no build of {} can run on this machine", requested)))
+                .ok_or_else(|| {
+                    Error::state(format!("no build of {requested} can run on this machine"))
+                })
         }
     }
 }
@@ -268,15 +347,16 @@ fn install(
             Some(transport) if !cli.offline => {
                 let response = transport.fetch(&source_url)?;
                 if !response.is_success() {
-                    return Err(Error::network(format!("{} answered HTTP {}", source_url, response.status)));
+                    return Err(Error::network(format!(
+                        "{} answered HTTP {}",
+                        source_url, response.status
+                    )));
                 }
                 response.body
             }
-            _ => {
-                return Err(Error::network(
-                    "installing a GDK version needs a network transport; use the window or provide one",
-                ))
-            }
+            _ => return Err(Error::network(
+                "installing a GDK version needs a network transport; use the window or provide one",
+            )),
         };
         let manager = app.package_manager();
         let report = manager.install_gdk(
@@ -312,10 +392,11 @@ fn install(
 
     // Store CDN links carry an opaque file id, so a store build is installed from an archive the
     // user (or a previous `download` run) placed in `downloads/`; the built-in ZIP reader unpacks it.
-    let archive = app.paths().data_root().join("downloads").join(format!(
-        "{}-{}.appx",
-        version.name, version.architecture
-    ));
+    let archive = app
+        .paths()
+        .data_root()
+        .join("downloads")
+        .join(format!("{}-{}.appx", version.name, version.architecture));
     let unpacked = if archive.is_file() {
         Some(manager.install_archive(&version, &archive)?)
     } else {
@@ -384,16 +465,23 @@ fn launch(
         _ => None,
     };
     let launched = match &target {
-        Some((profile_uuid, installation_uuid)) => app.launch(profile_uuid, installation_uuid, editor),
+        Some((profile_uuid, installation_uuid)) => {
+            app.launch(profile_uuid, installation_uuid, editor)
+        }
         None => app.launch_current(editor),
     };
     let report = launched.map_err(|error| {
-        error.context("the game could not be launched; 'bedrocklauncher install <version>' installs a build")
+        error.context(
+            "the game could not be launched; 'bedrocklauncher install <version>' installs a build",
+        )
     })?;
 
     let mut output = CommandOutput::new()
         .line(report.message.clone())
-        .line(format!("profile:      {} ({})", report.profile_name, report.profile_uuid))
+        .line(format!(
+            "profile:      {} ({})",
+            report.profile_name, report.profile_uuid
+        ))
         .line(format!("installation: {}", report.installation_name))
         .line(format!("version:      {}", report.version.display_name()))
         .line(format!("uri:          {}", report.uri));
@@ -410,7 +498,8 @@ fn launch(
         app.settings().keep_launcher_open
     };
     if !keep_open {
-        output = output.line("the launcher exits now (use --keepOpenOnLaunch to keep it open)".to_owned());
+        output = output
+            .line("the launcher exits now (use --keepOpenOnLaunch to keep it open)".to_owned());
     }
     Ok(output)
 }
@@ -428,12 +517,16 @@ pub fn read_text(path: impl AsRef<Path>) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::system::ScriptedRunner;
     use crate::net::http::ScriptedTransport;
+    use crate::system::ScriptedRunner;
 
     fn scratch(name: &str) -> PathBuf {
         let mut root = std::env::temp_dir();
-        root.push(format!("bedrocklauncher-cli-{}-{}", std::process::id(), name));
+        root.push(format!(
+            "bedrocklauncher-cli-{}-{}",
+            std::process::id(),
+            name
+        ));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).unwrap();
         root
@@ -468,7 +561,11 @@ mod tests {
         assert!(paths.text().contains(&data.display().to_string()));
 
         let status = run(&cli(&["status"], &data), &context);
-        assert!(status.text().contains("Profiles:      0"), "{}", status.text());
+        assert!(
+            status.text().contains("Profiles:      0"),
+            "{}",
+            status.text()
+        );
 
         let profiles = run(&cli(&["profiles"], &data), &context);
         assert_eq!(profiles.text(), "");
@@ -543,11 +640,26 @@ mod tests {
         .unwrap();
 
         let app = context.open_app(&cli(&[], &data)).unwrap();
-        assert_eq!(resolve_version(&app, "release-uuid").unwrap().uuid, "release-uuid");
-        assert_eq!(resolve_version(&app, "1.21.60.20").unwrap().uuid, "preview-uuid");
-        assert_eq!(resolve_version(&app, "latest_release").unwrap().uuid, "release-uuid");
-        assert_eq!(resolve_version(&app, "latest_preview").unwrap().uuid, "preview-uuid");
-        assert_eq!(resolve_version(&app, "Release").unwrap().uuid, "release-uuid");
+        assert_eq!(
+            resolve_version(&app, "release-uuid").unwrap().uuid,
+            "release-uuid"
+        );
+        assert_eq!(
+            resolve_version(&app, "1.21.60.20").unwrap().uuid,
+            "preview-uuid"
+        );
+        assert_eq!(
+            resolve_version(&app, "latest_release").unwrap().uuid,
+            "release-uuid"
+        );
+        assert_eq!(
+            resolve_version(&app, "latest_preview").unwrap().uuid,
+            "preview-uuid"
+        );
+        assert_eq!(
+            resolve_version(&app, "Release").unwrap().uuid,
+            "release-uuid"
+        );
         assert!(resolve_version(&app, "nonsense").is_err());
         assert!(resolve_version(&app, "latest_beta").is_err());
         assert!(resolve_version(&app, "  ").is_err());
@@ -568,7 +680,11 @@ mod tests {
         .unwrap();
         let output = run(&cli(&["launch"], &data), &context);
         assert_eq!(output.code, 1);
-        assert!(output.error_text().contains("not installed"), "{}", output.error_text());
+        assert!(
+            output.error_text().contains("not installed"),
+            "{}",
+            output.error_text()
+        );
         let _ = std::fs::remove_dir_all(&root);
     }
 

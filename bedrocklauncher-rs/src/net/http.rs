@@ -20,7 +20,11 @@ pub struct HttpResponse {
 
 impl HttpResponse {
     pub fn new(status: u16, body: impl Into<Vec<u8>>) -> HttpResponse {
-        HttpResponse { status, headers: BTreeMap::new(), body: body.into() }
+        HttpResponse {
+            status,
+            headers: BTreeMap::new(),
+            body: body.into(),
+        }
     }
 
     pub fn is_success(&self) -> bool {
@@ -59,8 +63,7 @@ pub struct Offline;
 impl Transport for Offline {
     fn fetch(&self, url: &str) -> Result<HttpResponse> {
         Err(Error::network(format!(
-            "no transport is available to fetch {} (offline mode)",
-            url
+            "no transport is available to fetch {url} (offline mode)"
         )))
     }
 }
@@ -110,7 +113,7 @@ impl Transport for ScriptedTransport {
         match responses.get(url) {
             Some(Ok(response)) => Ok(response.clone()),
             Some(Err(message)) => Err(Error::network(message.clone())),
-            None => Err(Error::network(format!("no scripted response for {}", url))),
+            None => Err(Error::network(format!("no scripted response for {url}"))),
         }
     }
 }
@@ -121,7 +124,7 @@ pub fn format_elapsed(seconds: f64) -> String {
         return "0 s".to_owned();
     }
     if seconds < 60.0 {
-        return format!("{:.1} s", seconds);
+        return format!("{seconds:.1} s");
     }
     let total = seconds.round() as u64;
     if total < 3600 {
@@ -145,7 +148,9 @@ mod tests {
     #[test]
     fn responses_expose_headers_and_status() {
         let mut response = HttpResponse::new(200, b"hello".to_vec());
-        response.headers.insert("Content-Type".to_owned(), "text/plain".to_owned());
+        response
+            .headers
+            .insert("Content-Type".to_owned(), "text/plain".to_owned());
         assert!(response.is_success());
         assert_eq!(response.header("content-type"), Some("text/plain"));
         assert_eq!(response.body_text().unwrap(), "hello");
@@ -158,7 +163,14 @@ mod tests {
         let transport = ScriptedTransport::new();
         transport.ok("https://example.com/a", "body");
         transport.fail("https://example.com/b", "boom");
-        assert_eq!(transport.fetch("https://example.com/a").unwrap().body_text().unwrap(), "body");
+        assert_eq!(
+            transport
+                .fetch("https://example.com/a")
+                .unwrap()
+                .body_text()
+                .unwrap(),
+            "body"
+        );
         assert!(transport.fetch("https://example.com/b").is_err());
         assert!(transport.fetch("https://example.com/c").is_err());
     }
@@ -175,7 +187,7 @@ mod tests {
         assert_eq!(format_elapsed(125.0), "2 min 5 s");
         assert_eq!(format_elapsed(7300.0), "2 h 1 min");
         assert_eq!(format_elapsed(-1.0), "0 s");
-        assert_eq!(format_speed(2.5 * 1024.0 * 1024.0), "2.50 MB/s");
+        assert_eq!(format_speed(2.5 * 1024.0 * 1024.0), "2.5 MB/s");
         assert_eq!(format_speed(0.0), "0 B/s");
     }
 }

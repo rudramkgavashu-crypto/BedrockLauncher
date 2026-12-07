@@ -16,25 +16,32 @@ bedrocklauncher-rs/
 │   ├── model/            Versions, GDK identities, installations, profiles, catalogues
 │   ├── net/              HTTP transport trait, remote sources, offline cache
 │   ├── system/           Child processes, Windows package deployment, protocol activation
-│   └── util/             JSON, MD5/SHA-256, UTC timestamps, file and text helpers
+│   └── util/             JSON, MD5/SHA-256, ZIP/DEFLATE, UTC timestamps, file and text helpers
+├── tests/pipeline.rs     End-to-end tests over the public API
+├── tools/check.py        Static checks for editing without a Rust toolchain
 ├── Cargo.toml
 └── README.md
 ```
 
 ## No external dependencies
 
-The crate only uses `std`. JSON, MD5, SHA-256 and UTC time formatting are implemented in
-`src/util`, which keeps the build reproducible, the review surface small, and lets the whole test
-suite run without a network or a package registry.
+The crate only uses `std`. JSON, MD5, SHA-256, DEFLATE/ZIP reading and UTC time formatting are
+implemented in `src/util`, which keeps the build reproducible, the review surface small, and lets
+the whole test suite run without a network or a package registry.
 
 ## Build and test
 
 ```bash
 cd bedrocklauncher-rs
 cargo build --release
-cargo test
+cargo test            # 181 unit tests + 3 end-to-end tests
+cargo clippy --all-targets -- -D warnings
+cargo fmt --all -- --check
 cargo run -- --help
 ```
+
+The suite is offline by design: HTTP and child processes sit behind the `Transport` and
+`CommandRunner` traits, and the tests install scripted doubles.
 
 ## Commands
 
@@ -80,6 +87,7 @@ installed identity before writing `metadata.json`.
 | `<data>/gdk_links_versions.json` | Last downloaded GDK link document |
 | `<data>/versions/<version>/` | Extracted UWP build, or the downloaded `.msixvc` |
 | `<data>/installations/<profile>/<installation>/` | Per-installation game data |
+| `<data>/downloads/` | Downloaded `.appx`/`.msixvc` packages (base for extracting a UWP build) |
 | `<data>/cache/` | Remote documents (patch notes, news, GDK links) |
 
 `<data>` is `%APPDATA%\.minecraft_bedrock` unless `PortableMode` is enabled (then it is `data/`

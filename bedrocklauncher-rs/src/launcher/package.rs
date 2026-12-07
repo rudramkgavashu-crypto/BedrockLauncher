@@ -11,9 +11,11 @@
 use std::path::{Path, PathBuf};
 
 use crate::error::{Error, Result};
-use crate::launcher::download::{download, ChunkSource, DownloadJob, DownloadOutcome, ProgressSink};
+use crate::launcher::download::{
+    download, ChunkSource, DownloadJob, DownloadOutcome, ProgressSink,
+};
 use crate::launcher::versions::VersionService;
-use crate::model::gdk::{InstallRecord, GdkPackageIdentity};
+use crate::model::gdk::{GdkPackageIdentity, InstallRecord};
 use crate::model::{has_playable_files, write_install_record, PackageType, Version};
 use crate::system::windows::{validate_install, PackageDeployer};
 use crate::system::CommandRunner;
@@ -65,7 +67,10 @@ impl InstallReport {
     }
 
     pub fn failed_steps(&self) -> usize {
-        self.steps.iter().filter(|(_, state)| *state == StepState::Failed).count()
+        self.steps
+            .iter()
+            .filter(|(_, state)| *state == StepState::Failed)
+            .count()
     }
 
     pub fn describe(&self) -> String {
@@ -81,13 +86,17 @@ impl InstallReport {
 }
 
 /// Installer for the current launcher session.
+#[allow(missing_debug_implementations)] // holds trait objects (runner, transport)
 pub struct PackageManager<'a> {
     paths: crate::config::LauncherPaths,
     runner: &'a dyn CommandRunner,
 }
 
 impl<'a> PackageManager<'a> {
-    pub fn new(paths: crate::config::LauncherPaths, runner: &'a dyn CommandRunner) -> PackageManager<'a> {
+    pub fn new(
+        paths: crate::config::LauncherPaths,
+        runner: &'a dyn CommandRunner,
+    ) -> PackageManager<'a> {
         PackageManager { paths, runner }
     }
 
@@ -127,14 +136,15 @@ impl<'a> PackageManager<'a> {
             return Ok(report);
         }
 
-        let archive = self.paths.data_root().join("downloads").join(format!(
-            "{}-{}.appx",
-            version.name,
-            version.architecture
-        ));
+        let archive = self
+            .paths
+            .data_root()
+            .join("downloads")
+            .join(format!("{}-{}.appx", version.name, version.architecture));
         let job = DownloadJob::new(url, archive.clone());
-        let outcome = download(&job, source, progress, chunk_size, 1_000_000)
-            .map_err(|error| error.context(format!("could not download Minecraft {}", version.name)))?;
+        let outcome = download(&job, source, progress, chunk_size, 1_000_000).map_err(|error| {
+            error.context(format!("could not download Minecraft {}", version.name))
+        })?;
         let mut report = self.unpack_into(&archive, &directory, version)?;
         report.download = Some(outcome);
         Ok(report)
@@ -197,7 +207,12 @@ impl<'a> PackageManager<'a> {
     }
 
     /// Unpacks `archive` into the version folder and verifies the result.
-    fn unpack_into(&self, archive: &Path, directory: &Path, version: &Version) -> Result<InstallReport> {
+    fn unpack_into(
+        &self,
+        archive: &Path,
+        directory: &Path,
+        version: &Version,
+    ) -> Result<InstallReport> {
         let mut report = InstallReport::new(version, directory.to_path_buf());
         report.step("download package", StepState::Done);
         match self.extract_archive(archive, directory) {
@@ -250,13 +265,12 @@ impl<'a> PackageManager<'a> {
         chunk_size: usize,
         launch_helper_sha256: &str,
     ) -> Result<InstallReport> {
-        let package = version
-            .required_gdk_package
-            .clone()
-            .ok_or_else(|| Error::state(format!(
+        let package = version.required_gdk_package.clone().ok_or_else(|| {
+            Error::state(format!(
                 "Minecraft {} has no GDK package recorded in the catalogue",
                 version.name
-            )))?;
+            ))
+        })?;
 
         let directory = self.version_directory(version);
         fs::create_dir_all(&directory)?;
@@ -266,8 +280,9 @@ impl<'a> PackageManager<'a> {
         let package_path = directory.join(package.package_file_name());
         let job = DownloadJob::new(url, package_path.clone());
         report.step("download package", StepState::Running);
-        let outcome = download(&job, source, progress, chunk_size, 1_000_000)
-            .map_err(|error| error.context(format!("could not download {}", package.full_name())))?;
+        let outcome = download(&job, source, progress, chunk_size, 1_000_000).map_err(|error| {
+            error.context(format!("could not download {}", package.full_name()))
+        })?;
         report.step("download package", StepState::Done);
         report.download = Some(outcome);
 
@@ -290,12 +305,10 @@ impl<'a> PackageManager<'a> {
         report.step("install with Windows", StepState::Done);
 
         report.step("verify installed package", StepState::Running);
-        let installed = deployer
-            .wait_for_package(&package, 5)
-            .map_err(|error| {
-                report.step("verify installed package", StepState::Failed);
-                error
-            })?;
+        let installed = deployer.wait_for_package(&package, 5).map_err(|error| {
+            report.step("verify installed package", StepState::Failed);
+            error
+        })?;
         let mut record = validate_install(&package, &installed, launch_helper_sha256)?;
         record.minecraft_version = version.name.clone();
         record.version_uuid = version.uuid.clone();
@@ -320,8 +333,9 @@ impl<'a> PackageManager<'a> {
         }
 
         if directory.exists() {
-            std::fs::remove_dir_all(&directory)
-                .map_err(|error| Error::io(format!("could not delete {}", directory.display()), error))?;
+            std::fs::remove_dir_all(&directory).map_err(|error| {
+                Error::io(format!("could not delete {}", directory.display()), error)
+            })?;
         }
         Ok(directory)
     }
@@ -340,7 +354,8 @@ pub fn copy_directory(source: &Path, destination: &Path) -> Result<()> {
     let entries = std::fs::read_dir(source)
         .map_err(|error| Error::io(format!("could not list {}", source.display()), error))?;
     for entry in entries {
-        let entry = entry.map_err(|error| Error::io(format!("could not list {}", source.display()), error))?;
+        let entry = entry
+            .map_err(|error| Error::io(format!("could not list {}", source.display()), error))?;
         let path = entry.path();
         let target = destination.join(entry.file_name());
         let file_type = entry
@@ -359,18 +374,14 @@ pub fn copy_directory(source: &Path, destination: &Path) -> Result<()> {
 ///
 /// Only resources that name exactly the required package (and therefore the same bytes) are
 /// considered, so a stale mirror can never install a different build.
-pub fn choose_gdk_source<'a>(
-    catalog: &'a VersionService,
-    version: &Version,
-) -> Result<&'a str> {
+pub fn choose_gdk_source<'a>(catalog: &'a VersionService, version: &Version) -> Result<&'a str> {
     let package = version
         .required_gdk_package
         .as_ref()
         .ok_or_else(|| Error::state("this GDK version has no required package"))?;
-    let entry = catalog
-        .catalog()
-        .find(&version.uuid)
-        .ok_or_else(|| Error::not_found(format!("{} is not in the version catalogue", version.name)))?;
+    let entry = catalog.catalog().find(&version.uuid).ok_or_else(|| {
+        Error::not_found(format!("{} is not in the version catalogue", version.name))
+    })?;
     let usable: Vec<&String> = entry
         .download_urls
         .iter()
@@ -380,16 +391,13 @@ pub fn choose_gdk_source<'a>(
                 .unwrap_or(false)
         })
         .collect();
-    usable
-        .first()
-        .map(|url| url.as_str())
-        .ok_or_else(|| {
-            Error::state(format!(
-                "no downloadable resource matches the {} package of Minecraft {}",
-                package.full_name(),
-                version.name
-            ))
-        })
+    usable.first().map(|url| url.as_str()).ok_or_else(|| {
+        Error::state(format!(
+            "no downloadable resource matches the {} package of Minecraft {}",
+            package.full_name(),
+            version.name
+        ))
+    })
 }
 
 /// Picks the package file a GDK version should have after a successful download.
@@ -431,15 +439,31 @@ mod tests {
 
     fn scratch(name: &str) -> PathBuf {
         let mut root = std::env::temp_dir();
-        root.push(format!("bedrocklauncher-package-{}-{}", std::process::id(), name));
+        root.push(format!(
+            "bedrocklauncher-package-{}-{}",
+            std::process::id(),
+            name
+        ));
         let _ = std_fs::remove_dir_all(&root);
         std_fs::create_dir_all(&root).unwrap();
         root
     }
 
     fn gdk_version() -> Version {
-        let package = GdkPackageIdentity::new("Microsoft.MinecraftUWP", [1, 21, 12004, 0], "x64", "8wekyb3d8bbwe").unwrap();
-        let mut version = Version::new("gdk-uuid", "pkg-id", "1.21.120.4", VersionType::Release, "x64");
+        let package = GdkPackageIdentity::new(
+            "Microsoft.MinecraftUWP",
+            [1, 21, 12004, 0],
+            "x64",
+            "8wekyb3d8bbwe",
+        )
+        .unwrap();
+        let mut version = Version::new(
+            "gdk-uuid",
+            "pkg-id",
+            "1.21.120.4",
+            VersionType::Release,
+            "x64",
+        );
         version.package_type = PackageType::Gdk;
         version.required_gdk_package = Some(package);
         version
@@ -460,7 +484,14 @@ mod tests {
         let progress = RecordingProgress::new();
 
         let report = manager
-            .install_gdk(&version, "https://example.invalid/pkg.msixvc", &memory_source(vec![1u8; 32], 8), &progress, 8, "helper-sha")
+            .install_gdk(
+                &version,
+                "https://example.invalid/pkg.msixvc",
+                &memory_source(vec![1u8; 32], 8),
+                &progress,
+                8,
+                "helper-sha",
+            )
             .unwrap();
         assert!(report.registered);
         assert_eq!(report.failed_steps(), 0);
@@ -484,7 +515,14 @@ mod tests {
         let mut version = gdk_version();
         version.required_gdk_package = None;
         let error = manager
-            .install_gdk(&version, "https://example.invalid/pkg.msixvc", &memory_source(b"x".to_vec(), 8), &crate::launcher::download::NoProgress, 8, "")
+            .install_gdk(
+                &version,
+                "https://example.invalid/pkg.msixvc",
+                &memory_source(b"x".to_vec(), 8),
+                &crate::launcher::download::NoProgress,
+                8,
+                "",
+            )
             .unwrap_err();
         assert!(error.to_string().contains("no GDK package"));
         let _ = std_fs::remove_dir_all(&root);
@@ -498,7 +536,14 @@ mod tests {
         runner.respond_fail("Add-AppxPackage", "0x80073D02");
         let manager = PackageManager::new(paths, &runner);
         let error = manager
-            .install_gdk(&gdk_version(), "https://example.invalid/pkg.msixvc", &memory_source(b"x".to_vec(), 8), &crate::launcher::download::NoProgress, 8, "")
+            .install_gdk(
+                &gdk_version(),
+                "https://example.invalid/pkg.msixvc",
+                &memory_source(b"x".to_vec(), 8),
+                &crate::launcher::download::NoProgress,
+                8,
+                "",
+            )
             .unwrap_err();
         assert!(error.to_string().contains("0x80073D02"));
         let _ = std_fs::remove_dir_all(&root);
@@ -523,7 +568,8 @@ mod tests {
         assert_eq!(report.describe(), "Minecraft 1.21.50.1 installed");
         assert!(manager.is_installed(&version));
         assert_eq!(
-            std_fs::read_to_string(manager.version_directory(&version).join("PackageID.txt")).unwrap(),
+            std_fs::read_to_string(manager.version_directory(&version).join("PackageID.txt"))
+                .unwrap(),
             "pkg"
         );
 
@@ -537,7 +583,9 @@ mod tests {
         let other = Version::new("u2", "pkg2", "1.21.60.1", VersionType::Release, "x64");
         let error = manager.install_from_directory(&other, &empty).unwrap_err();
         assert!(error.to_string().contains("incomplete"));
-        assert!(manager.install_from_directory(&other, &root.join("absent")).is_err());
+        assert!(manager
+            .install_from_directory(&other, &root.join("absent"))
+            .is_err());
         let _ = std_fs::remove_dir_all(&root);
     }
 
@@ -611,7 +659,13 @@ mod tests {
         ]);
         let progress = RecordingProgress::new();
         let report = manager
-            .install_uwp(&version, "https://example.invalid/minecraft.appx", &memory_source(archive.clone(), 64), &progress, 64)
+            .install_uwp(
+                &version,
+                "https://example.invalid/minecraft.appx",
+                &memory_source(archive.clone(), 64),
+                &progress,
+                64,
+            )
             .unwrap();
         assert_eq!(report.failed_steps(), 0);
         assert!(report.download.is_some());
@@ -620,13 +674,26 @@ mod tests {
         assert!(directory.join("Assets/logo.png").exists());
 
         // The archive is kept under <data>/downloads for re-installs.
-        assert!(paths.data_root().join("downloads").join("1.21.50.1-x64.appx").exists());
+        assert!(paths
+            .data_root()
+            .join("downloads")
+            .join("1.21.50.1-x64.appx")
+            .exists());
 
         // A second run short-circuits.
         let again = manager
-            .install_uwp(&version, "https://example.invalid/minecraft.appx", &memory_source(archive, 64), &crate::launcher::download::NoProgress, 64)
+            .install_uwp(
+                &version,
+                "https://example.invalid/minecraft.appx",
+                &memory_source(archive, 64),
+                &crate::launcher::download::NoProgress,
+                64,
+            )
             .unwrap();
-        assert!(again.steps.iter().any(|(name, _)| name == "already installed"));
+        assert!(again
+            .steps
+            .iter()
+            .any(|(name, _)| name == "already installed"));
         let _ = std_fs::remove_dir_all(&root);
     }
 
@@ -640,7 +707,13 @@ mod tests {
         let manager = PackageManager::new(paths, &runner);
         let archive = stored_zip(&[("readme.txt", b"nothing useful")]);
         let error = manager
-            .install_uwp(&version, "https://example.invalid/minecraft.appx", &memory_source(archive, 16), &crate::launcher::download::NoProgress, 16)
+            .install_uwp(
+                &version,
+                "https://example.invalid/minecraft.appx",
+                &memory_source(archive, 16),
+                &crate::launcher::download::NoProgress,
+                16,
+            )
             .unwrap_err();
         assert!(error.to_string().contains("incomplete"));
         let _ = std_fs::remove_dir_all(&root);
@@ -654,7 +727,14 @@ mod tests {
         let manager = PackageManager::new(paths, &runner);
         let version = Version::new("u", "pkg", "1.21.50.1", VersionType::Release, "x64");
         let error = manager
-            .install_gdk(&version, "https://example.invalid/pkg.msixvc", &memory_source(b"x".to_vec(), 8), &crate::launcher::download::NoProgress, 8, "")
+            .install_gdk(
+                &version,
+                "https://example.invalid/pkg.msixvc",
+                &memory_source(b"x".to_vec(), 8),
+                &crate::launcher::download::NoProgress,
+                8,
+                "",
+            )
             .unwrap_err();
         assert_eq!(error.kind(), crate::error::ErrorKind::State);
         let _ = std_fs::remove_dir_all(&root);
@@ -680,7 +760,7 @@ mod tests {
         let root = scratch("source");
         let paths = crate::config::LauncherPaths::new(&root, true, "", None);
         paths.prepare().unwrap();
-        let mut service = VersionService::new(paths);
+        let mut service = VersionService::new(paths.clone());
         let version = gdk_version();
         let package = version.required_gdk_package.clone().unwrap();
         service.add_store_versions(vec![]);

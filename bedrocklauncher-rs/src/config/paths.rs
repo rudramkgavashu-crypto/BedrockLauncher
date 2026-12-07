@@ -57,7 +57,10 @@ impl LauncherPaths {
             }
         };
 
-        LauncherPaths { executable_dir, data_root }
+        LauncherPaths {
+            executable_dir,
+            data_root,
+        }
     }
 
     /// Paths for the current process: `%APPDATA%\.minecraft_bedrock` unless portable mode is on.
@@ -66,7 +69,12 @@ impl LauncherPaths {
             .ok()
             .and_then(|path| path.parent().map(Path::to_path_buf))
             .unwrap_or_else(|| PathBuf::from("."));
-        LauncherPaths::new(executable_dir, portable, fixed_directory, Self::appdata_directory())
+        LauncherPaths::new(
+            executable_dir,
+            portable,
+            fixed_directory,
+            Self::appdata_directory(),
+        )
     }
 
     fn portable_root(executable_dir: &Path) -> PathBuf {
@@ -140,12 +148,21 @@ impl LauncherPaths {
     }
 
     /// Folder of one installation.
-    pub fn installation_directory(&self, profile_directory: &str, installation_directory: &str) -> PathBuf {
-        self.profile_directory(profile_directory).join(installation_directory)
+    pub fn installation_directory(
+        &self,
+        profile_directory: &str,
+        installation_directory: &str,
+    ) -> PathBuf {
+        self.profile_directory(profile_directory)
+            .join(installation_directory)
     }
 
     /// Package staging folder of one installation (kept next to the extracted files, like the C#).
-    pub fn package_data_directory(&self, profile_directory: &str, installation_directory: &str) -> PathBuf {
+    pub fn package_data_directory(
+        &self,
+        profile_directory: &str,
+        installation_directory: &str,
+    ) -> PathBuf {
         self.installation_directory(profile_directory, installation_directory)
             .join(PACKAGE_DATA_FOLDER)
     }
@@ -162,7 +179,7 @@ impl LauncherPaths {
 
     /// Creates the folders the launcher expects to exist and verifies the data root is writable.
     pub fn prepare(&self) -> crate::error::Result<()> {
-        fs::create_dir_all(self.data_root)?;
+        fs::create_dir_all(&self.data_root)?;
         fs::create_dir_all(self.versions_folder())?;
         fs::create_dir_all(self.profiles_folder())?;
         fs::create_dir_all(self.icon_cache_folder())?;
@@ -181,7 +198,7 @@ impl LauncherPaths {
             .map(|extension| format!(".{}", extension.to_string_lossy()))
             .unwrap_or_default();
         let stem = crate::model::installation::random_uuid();
-        let file_name = format!("{}{}", stem, extension);
+        let file_name = format!("{stem}{extension}");
         fs::copy(source, self.icon_cache_folder().join(&file_name))?;
         Ok(file_name)
     }
@@ -201,17 +218,39 @@ mod tests {
 
     #[test]
     fn portable_mode_keeps_everything_beside_the_executable() {
-        let paths = LauncherPaths::new("/opt/launcher", true, "", Some(PathBuf::from("/home/u/.config")));
+        let paths = LauncherPaths::new(
+            "/opt/launcher",
+            true,
+            "",
+            Some(PathBuf::from("/home/u/.config")),
+        );
         assert_eq!(paths.data_root(), Path::new("/opt/launcher/data"));
-        assert_eq!(paths.settings_file(), PathBuf::from("/opt/launcher/data/settings.json"));
-        assert_eq!(paths.profiles_file(), PathBuf::from("/opt/launcher/data/user_profile.json"));
+        assert_eq!(
+            paths.settings_file(),
+            PathBuf::from("/opt/launcher/data/settings.json")
+        );
+        assert_eq!(
+            paths.profiles_file(),
+            PathBuf::from("/opt/launcher/data/user_profile.json")
+        );
     }
 
     #[test]
     fn normal_mode_uses_appdata() {
-        let paths = LauncherPaths::new("/opt/launcher", false, "", Some(PathBuf::from("/home/u/.config")));
-        assert_eq!(paths.data_root(), Path::new("/home/u/.config/.minecraft_bedrock"));
-        assert_eq!(paths.settings_file(), PathBuf::from("/opt/launcher/data/settings.json"));
+        let paths = LauncherPaths::new(
+            "/opt/launcher",
+            false,
+            "",
+            Some(PathBuf::from("/home/u/.config")),
+        );
+        assert_eq!(
+            paths.data_root(),
+            Path::new("/home/u/.config/.minecraft_bedrock")
+        );
+        assert_eq!(
+            paths.settings_file(),
+            PathBuf::from("/opt/launcher/data/settings.json")
+        );
         assert_eq!(
             paths.winstore_versions_file(),
             PathBuf::from("/home/u/.config/.minecraft_bedrock/winstore_versions.json")
@@ -220,15 +259,26 @@ mod tests {
 
     #[test]
     fn fixed_directory_overrides_appdata() {
-        let paths = LauncherPaths::new("/opt/launcher", false, "/data/mc", Some(PathBuf::from("/home/u")));
+        let paths = LauncherPaths::new(
+            "/opt/launcher",
+            false,
+            "/data/mc",
+            Some(PathBuf::from("/home/u")),
+        );
         assert_eq!(paths.data_root(), Path::new("/data/mc"));
-        assert_eq!(paths.gdk_links_file(), PathBuf::from("/data/mc/gdk_links_versions.json"));
+        assert_eq!(
+            paths.gdk_links_file(),
+            PathBuf::from("/data/mc/gdk_links_versions.json")
+        );
     }
 
     #[test]
     fn derived_folders() {
         let paths = LauncherPaths::new("/opt/launcher", true, "", None);
-        assert_eq!(paths.version_directory("1.21.120.4"), PathBuf::from("/opt/launcher/data/versions/1.21.120.4"));
+        assert_eq!(
+            paths.version_directory("1.21.120.4"),
+            PathBuf::from("/opt/launcher/data/versions/1.21.120.4")
+        );
         assert_eq!(
             paths.installation_directory("Main", "Survival"),
             PathBuf::from("/opt/launcher/data/installations/Main/Survival")
@@ -237,7 +287,10 @@ mod tests {
             paths.package_data_directory("Main", "Survival"),
             PathBuf::from("/opt/launcher/data/installations/Main/Survival/packageData")
         );
-        assert_eq!(paths.themes_folder(), PathBuf::from("/opt/launcher/data/themes"));
+        assert_eq!(
+            paths.themes_folder(),
+            PathBuf::from("/opt/launcher/data/themes")
+        );
     }
 
     #[test]

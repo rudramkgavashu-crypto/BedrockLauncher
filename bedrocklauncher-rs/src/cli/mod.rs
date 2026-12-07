@@ -31,7 +31,9 @@ pub struct Cli {
 /// Sub-commands.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Command {
-    List { channel: Option<crate::model::VersionType> },
+    List {
+        channel: Option<crate::model::VersionType>,
+    },
     Install {
         version: String,
         profile: Option<String>,
@@ -45,7 +47,9 @@ pub enum Command {
     Status,
     Profiles,
     Refresh,
-    Cache { clear: bool },
+    Cache {
+        clear: bool,
+    },
     Paths,
     Version,
 }
@@ -123,7 +127,10 @@ impl Cli {
         I: IntoIterator<Item = S>,
         S: AsRef<str>,
     {
-        let args: Vec<String> = args.into_iter().map(|arg| arg.as_ref().to_owned()).collect();
+        let args: Vec<String> = args
+            .into_iter()
+            .map(|arg| arg.as_ref().to_owned())
+            .collect();
         let mut cli = Cli::default();
         let mut positional: Vec<String> = Vec::new();
         let mut index = 0;
@@ -171,7 +178,7 @@ impl Cli {
                         .ok_or_else(|| "--log-level needs a level".to_owned())?;
                     cli.log_level = Some(
                         crate::log::Level::parse(level)
-                            .ok_or_else(|| format!("'{}' is not a log level", level))?,
+                            .ok_or_else(|| format!("'{level}' is not a log level"))?,
                     );
                     index += 1;
                 }
@@ -180,7 +187,7 @@ impl Cli {
                 "--previews" => positional.push("--previews".to_owned()),
                 "--clear" => positional.push("--clear".to_owned()),
                 other if other.starts_with('-') => {
-                    return Err(format!("unknown option '{}', try --help", other))
+                    return Err(format!("unknown option '{other}', try --help"))
                 }
                 other => positional.push(other.to_owned()),
             }
@@ -245,16 +252,18 @@ impl Cli {
             "cache" => Ok(Some(Command::Cache {
                 clear: rest.iter().any(|flag| flag == "--clear"),
             })),
-            other => Err(format!("unknown command '{}', try --help", other)),
+            other => Err(format!("unknown command '{other}', try --help")),
         }
     }
 
     /// The launch target described by the command line, if any.
     pub fn launch_target(&self) -> Option<(Option<String>, Option<String>, bool)> {
         match &self.command {
-            Some(Command::Launch { profile, installation, editor }) => {
-                Some((profile.clone(), installation.clone(), *editor))
-            }
+            Some(Command::Launch {
+                profile,
+                installation,
+                editor,
+            }) => Some((profile.clone(), installation.clone(), *editor)),
             _ => None,
         }
     }
@@ -287,28 +296,48 @@ mod tests {
         );
         assert_eq!(
             cli.launch_target(),
-            Some((Some("Main".to_owned()), Some("Latest Release".to_owned()), true))
+            Some((
+                Some("Main".to_owned()),
+                Some("Latest Release".to_owned()),
+                true
+            ))
         );
     }
 
     #[test]
     fn parses_commands() {
         let cli = Cli::parse(["list", "--previews"]).unwrap();
-        assert_eq!(cli.command, Some(Command::List { channel: Some(VersionType::Preview) }));
+        assert_eq!(
+            cli.command,
+            Some(Command::List {
+                channel: Some(VersionType::Preview)
+            })
+        );
         let cli = Cli::parse(["install", "1.21.120.4"]).unwrap();
         match cli.command {
             Some(Command::Install { version, .. }) => assert_eq!(version, "1.21.120.4"),
-            other => panic!("unexpected {:?}", other),
+            other => panic!("unexpected {other:?}"),
         }
         let cli = Cli::parse(["cache", "--clear"]).unwrap();
         assert_eq!(cli.command, Some(Command::Cache { clear: true }));
         assert_eq!(Cli::parse(["paths"]).unwrap().command, Some(Command::Paths));
-        assert_eq!(Cli::parse(["version"]).unwrap().command, Some(Command::Version));
+        assert_eq!(
+            Cli::parse(["version"]).unwrap().command,
+            Some(Command::Version)
+        );
     }
 
     #[test]
     fn parses_options() {
-        let cli = Cli::parse(["--data", "/tmp/x", "--portable", "--offline", "--log-level", "debug"]).unwrap();
+        let cli = Cli::parse([
+            "--data",
+            "/tmp/x",
+            "--portable",
+            "--offline",
+            "--log-level",
+            "debug",
+        ])
+        .unwrap();
         assert_eq!(cli.data_directory, Some(PathBuf::from("/tmp/x")));
         assert_eq!(cli.portable, Some(true));
         assert!(cli.offline);
@@ -328,8 +357,10 @@ mod tests {
     #[test]
     fn help_mentions_every_command() {
         let text = help_text();
-        for command in ["list", "install", "launch", "profiles", "status", "refresh", "cache", "paths"] {
-            assert!(text.contains(command), "help is missing {}", command);
+        for command in [
+            "list", "install", "launch", "profiles", "status", "refresh", "cache", "paths",
+        ] {
+            assert!(text.contains(command), "help is missing {command}");
         }
     }
 

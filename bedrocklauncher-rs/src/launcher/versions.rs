@@ -14,9 +14,7 @@ use std::path::PathBuf;
 use crate::config::LauncherPaths;
 use crate::error::{Error, Result};
 use crate::model::catalog::{CatalogEntry, GdkMergeResult};
-use crate::model::version::{
-    LATEST_BETA_UUID, LATEST_PREVIEW_UUID, LATEST_RELEASE_UUID,
-};
+use crate::model::version::{LATEST_BETA_UUID, LATEST_PREVIEW_UUID, LATEST_RELEASE_UUID};
 use crate::model::{PackageType, Version, VersionCatalog, VersionType};
 use crate::net::http::Transport;
 use crate::net::sources::{self, GdkLinks};
@@ -134,7 +132,9 @@ impl VersionService {
             for entry in catalog.entries() {
                 if let Some(existing) = merged.find(&entry.uuid) {
                     // A GDK row supersedes a UWP row for the same uuid; otherwise keep the first.
-                    if existing.package_type == PackageType::Uwp && entry.package_type == PackageType::Gdk {
+                    if existing.package_type == PackageType::Uwp
+                        && entry.package_type == PackageType::Gdk
+                    {
                         if let Some(target) = merged.find_mut(&entry.uuid) {
                             *target = entry.clone();
                         }
@@ -179,18 +179,26 @@ impl VersionService {
 
     /// The newest build of a channel.
     pub fn latest(&self, version_type: VersionType) -> Option<Version> {
-        self.merged.latest(version_type).map(CatalogEntry::to_version)
+        self.merged
+            .latest(version_type)
+            .map(CatalogEntry::to_version)
     }
 
     /// Resolves `uuid` the way installations do (`latest_*` sentinels included).
-    pub fn resolve(&self, uuid: &str, versioning_mode: crate::model::VersioningMode) -> Option<Version> {
+    pub fn resolve(
+        &self,
+        uuid: &str,
+        versioning_mode: crate::model::VersioningMode,
+    ) -> Option<Version> {
         match versioning_mode.sentinel() {
             Some(_) => {
                 let channel = match versioning_mode {
                     crate::model::VersioningMode::LatestRelease => VersionType::Release,
                     crate::model::VersioningMode::LatestBeta => VersionType::Beta,
                     crate::model::VersioningMode::LatestPreview => VersionType::Preview,
-                    crate::model::VersioningMode::None => return self.merged.find(uuid).map(CatalogEntry::to_version),
+                    crate::model::VersioningMode::None => {
+                        return self.merged.find(uuid).map(CatalogEntry::to_version)
+                    }
                 };
                 self.latest(channel)
             }
@@ -217,7 +225,11 @@ impl VersionService {
 
     /// Version uuids that exist in any catalogue.
     pub fn known_uuids(&self) -> BTreeSet<String> {
-        self.merged.entries().iter().map(|entry| entry.uuid.clone()).collect()
+        self.merged
+            .entries()
+            .iter()
+            .map(|entry| entry.uuid.clone())
+            .collect()
     }
 
     /// Fetches the GDK link list through `transport`, merges it into the GDK catalogue and saves.
@@ -294,7 +306,10 @@ impl VersionService {
     }
 
     pub fn save_store(&self) -> Result<()> {
-        fs::write_atomic(self.paths.winstore_versions_file(), &self.store.to_json_text())
+        fs::write_atomic(
+            self.paths.winstore_versions_file(),
+            &self.store.to_json_text(),
+        )
     }
 
     pub fn save_gdk(&self) -> Result<()> {
@@ -302,7 +317,10 @@ impl VersionService {
     }
 
     pub fn save_community(&self) -> Result<()> {
-        fs::write_atomic(self.paths.community_versions_file(), &self.community.to_json_text())
+        fs::write_atomic(
+            self.paths.community_versions_file(),
+            &self.community.to_json_text(),
+        )
     }
 
     fn save_gdk_links(&self, body: &str) -> Result<()> {
@@ -342,7 +360,7 @@ pub fn version_from_moniker(moniker: &str) -> Option<String> {
     if parts.len() < 2 {
         return None;
     }
-    let version = crate::util::text::VersionNumber::parse(parts[1])?;
+    let version = crate::util::text::VersionNumber::parse_prefix(parts[1])?;
     Some(version.to_string())
 }
 
@@ -367,9 +385,14 @@ pub fn store_entry_from_moniker(
     version_type: VersionType,
 ) -> Result<CatalogEntry> {
     let version = version_from_moniker(moniker)
-        .ok_or_else(|| Error::invalid(format!("'{}' does not contain a version", moniker)))?;
+        .ok_or_else(|| Error::invalid(format!("'{moniker}' does not contain a version")))?;
     let architecture = architecture_from_moniker(moniker).unwrap_or_else(|| "x64".to_owned());
-    Ok(CatalogEntry::for_uwp(version, update_id, version_type, architecture))
+    Ok(CatalogEntry::for_uwp(
+        version,
+        update_id,
+        version_type,
+        architecture,
+    ))
 }
 
 /// The GDK links URL the launcher refreshes from.
@@ -388,7 +411,11 @@ mod tests {
 
     fn service(name: &str) -> (VersionService, PathBuf) {
         let mut root = std::env::temp_dir();
-        root.push(format!("bedrocklauncher-versions-{}-{}", std::process::id(), name));
+        root.push(format!(
+            "bedrocklauncher-versions-{}-{}",
+            std::process::id(),
+            name
+        ));
         let _ = std::fs::remove_dir_all(&root);
         fs::create_dir_all(&root).unwrap();
         let paths = LauncherPaths::new(&root, true, "", None);
@@ -406,10 +433,7 @@ mod tests {
         .unwrap();
         fs::write_atomic(
             service.paths().gdk_versions_file(),
-            format!(
-                r#"[["1.21.120.4","gdk-b",0,"x64",1,"Microsoft.MinecraftUWP_1.21.12004.0_x64__8wekyb3d8bbwe",["{}"]]]"#,
-                URL_120
-            ),
+            r#"[["1.21.120.4","gdk-b",0,"x64",1,"Microsoft.MinecraftUWP_1.21.12004.0_x64__8wekyb3d8bbwe",["http://assets1.xboxlive.com/dlp/x/Microsoft.MinecraftUWP_1.21.12004.0_x64__8wekyb3d8bbwe.msixvc"]]]"#,
         )
         .unwrap();
         service.load().unwrap();
@@ -421,7 +445,7 @@ mod tests {
         assert_eq!(service.source_of("store-a"), Some(CatalogSource::WinStore));
         assert_eq!(service.source_of("gdk-b"), Some(CatalogSource::Gdk));
         assert_eq!(service.downloadable_gdk(), vec!["gdk-b".to_owned()]);
-        let _ = fs::remove_dir_all(&root);
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
@@ -430,7 +454,7 @@ mod tests {
         fs::write_atomic(service.paths().gdk_versions_file(), "{ not a list").unwrap();
         service.load().unwrap();
         assert!(service.versions().is_empty());
-        let _ = fs::remove_dir_all(&root);
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
@@ -445,9 +469,15 @@ mod tests {
         assert_eq!(service.find("latest_release").unwrap().uuid, "b");
         assert_eq!(service.find("latest_preview").unwrap().uuid, "c");
         assert!(service.find("latest_beta").is_none());
-        assert_eq!(service.resolve("ignored", VersioningMode::LatestPreview).unwrap().uuid, "c");
+        assert_eq!(
+            service
+                .resolve("ignored", VersioningMode::LatestPreview)
+                .unwrap()
+                .uuid,
+            "c"
+        );
         assert_eq!(service.versions_of(VersionType::Release).len(), 2);
-        let _ = fs::remove_dir_all(&root);
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
@@ -455,7 +485,10 @@ mod tests {
         let (mut service, root) = service("gdk-refresh");
         let transport = ScriptedTransport::new();
         let url = "https://example.com/gdk.json";
-        transport.ok(url, format!(r#"{{"release":{{"1.21.120.4":["{}"]}}}}"#, URL_120));
+        transport.ok(
+            url,
+            format!(r#"{{"release":{{"1.21.120.4":["{URL_120}"]}}}}"#),
+        );
         let cache = RemoteCache::new(root.join("cache"));
 
         let report = service.refresh_gdk_links(&transport, &cache, url).unwrap();
@@ -469,7 +502,7 @@ mod tests {
         let mut reloaded = VersionService::new(service.paths().clone());
         reloaded.load().unwrap();
         assert_eq!(reloaded.downloadable_gdk().len(), 1);
-        let _ = fs::remove_dir_all(&root);
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
@@ -481,8 +514,7 @@ mod tests {
         transport.ok(
             url,
             format!(
-                r#"{{"release":{{"1.21.120.4":["{}"],"1.21.121.0":["http://cdn/x.msixvc"]}}}}"#,
-                URL_120
+                r#"{{"release":{{"1.21.120.4":["{URL_120}"],"1.21.121.0":["http://cdn/x.msixvc"]}}}}"#
             ),
         );
         let report = service.refresh_gdk_links(&transport, &cache, url).unwrap();
@@ -493,18 +525,18 @@ mod tests {
         let report = service.refresh_gdk_links(&transport, &cache, url).unwrap();
         assert!(report.offline);
         assert_eq!(report.added, 0);
-        let _ = fs::remove_dir_all(&root);
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
     fn monikers_become_store_entries() {
         let moniker = "Microsoft.MinecraftUWP_1.21.120.4.0_x64__8wekyb3d8bbwe";
-        assert_eq!(version_from_moniker(moniker).unwrap(), "1.21.120.4.0");
+        assert_eq!(version_from_moniker(moniker).unwrap(), "1.21.120.4");
         assert_eq!(architecture_from_moniker(moniker).unwrap(), "x64");
         let entry = store_entry_from_moniker("update-1", moniker, VersionType::Release).unwrap();
         assert_eq!(entry.uuid, "update-1");
         assert_eq!(entry.architecture, "x64");
-        assert_eq!(entry.to_version().name, "1.21.120.4.0");
+        assert_eq!(entry.to_version().name, "1.21.120.4");
         assert!(store_entry_from_moniker("x", "junk", VersionType::Release).is_err());
         assert!(architecture_from_moniker("junk").is_none());
     }
@@ -512,12 +544,17 @@ mod tests {
     #[test]
     fn json_round_trip_through_the_service() {
         let (mut service, root) = service("roundtrip");
-        service.add_store_versions(vec![CatalogEntry::new("1.21.0.0", "x", VersionType::Release, "x64")]);
+        service.add_store_versions(vec![CatalogEntry::new(
+            "1.21.0.0",
+            "x",
+            VersionType::Release,
+            "x64",
+        )]);
         service.save().unwrap();
         let text = fs::read_to_string(service.paths().winstore_versions_file()).unwrap();
         let json = Json::parse(&text).unwrap();
         assert_eq!(json.as_array().len(), 1);
         assert_eq!(gdk_links_url(), sources::GDK_LINKS_URL);
-        let _ = fs::remove_dir_all(&root);
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

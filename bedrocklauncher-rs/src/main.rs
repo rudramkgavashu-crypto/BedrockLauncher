@@ -20,7 +20,7 @@ struct CurlTransport;
 impl Transport for CurlTransport {
     fn fetch(&self, url: &str) -> Result<HttpResponse> {
         if !url.starts_with("https://") && !url.starts_with("http://") {
-            return Err(Error::network(format!("'{}' is not an http(s) URL", url)));
+            return Err(Error::network(format!("'{url}' is not an http(s) URL")));
         }
 
         let output = std::process::Command::new("curl")
@@ -48,7 +48,11 @@ impl Transport for CurlTransport {
             return Err(Error::network(format!(
                 "curl failed for {}: {}",
                 url,
-                if message.is_empty() { "unknown error" } else { &message }
+                if message.is_empty() {
+                    "unknown error"
+                } else {
+                    &message
+                }
             )));
         }
 
@@ -81,7 +85,11 @@ impl Transport for CurlTransport {
             }
         }
 
-        Ok(HttpResponse { status, headers, body })
+        Ok(HttpResponse {
+            status,
+            headers,
+            body,
+        })
     }
 }
 
@@ -97,7 +105,10 @@ fn find_header_end(raw: &[u8]) -> Option<usize> {
     let mut body_start = None;
     while search_from + SEPARATOR.len() <= raw.len() {
         let window = &raw[search_from..];
-        let relative = match window.windows(SEPARATOR.len()).position(|slice| slice == SEPARATOR) {
+        let relative = match window
+            .windows(SEPARATOR.len())
+            .position(|slice| slice == SEPARATOR)
+        {
             Some(relative) => relative,
             None => break,
         };
@@ -119,7 +130,7 @@ fn main() -> ExitCode {
     let cli = match Cli::parse(&args) {
         Ok(cli) => cli,
         Err(message) => {
-            eprintln!("error: {}", message);
+            eprintln!("error: {message}");
             eprintln!();
             eprintln!("{}", cli::help_text());
             return ExitCode::from(2);
@@ -149,10 +160,10 @@ fn main() -> ExitCode {
     let output = cli::run(&cli, &context);
 
     for line in &output.stdout {
-        println!("{}", line);
+        println!("{line}");
     }
     for line in &output.stderr {
-        eprintln!("error: {}", line);
+        eprintln!("error: {line}");
     }
 
     if output.code == 0 {
@@ -173,9 +184,9 @@ pub fn wants_window(cli: &Cli) -> bool {
 #[allow(dead_code)]
 pub fn describe_error(error: &Error) -> String {
     match error.kind() {
-        ErrorKind::Network => format!("network problem: {}", error),
-        ErrorKind::Io => format!("file problem: {}", error),
-        ErrorKind::NotFound => format!("not found: {}", error),
+        ErrorKind::Network => format!("network problem: {error}"),
+        ErrorKind::Io => format!("file problem: {error}"),
+        ErrorKind::NotFound => format!("not found: {error}"),
         _ => error.to_string(),
     }
 }

@@ -38,7 +38,11 @@ pub struct Error {
 
 impl Error {
     pub fn new(kind: ErrorKind, message: impl Into<String>) -> Self {
-        Error { kind, message: message.into(), source: None }
+        Error {
+            kind,
+            message: message.into(),
+            source: None,
+        }
     }
 
     pub fn invalid(message: impl Into<String>) -> Self {
@@ -61,9 +65,16 @@ impl Error {
         Error::new(ErrorKind::Process, message)
     }
 
+    /// Wraps an I/O failure, keeping `NotFound` as [`ErrorKind::NotFound`] so callers can tell a
+    /// missing file (perfectly normal for settings and catalogues) from a real failure.
     pub fn io(context: impl AsRef<str>, error: io::Error) -> Self {
+        let kind = if error.kind() == io::ErrorKind::NotFound {
+            ErrorKind::NotFound
+        } else {
+            ErrorKind::Io
+        };
         Error {
-            kind: ErrorKind::Io,
+            kind,
             message: format!("{}: {}", context.as_ref(), error),
             source: Some(Box::new(error)),
         }
@@ -104,8 +115,13 @@ impl std::error::Error for Error {
 
 impl From<io::Error> for Error {
     fn from(error: io::Error) -> Self {
+        let kind = if error.kind() == io::ErrorKind::NotFound {
+            ErrorKind::NotFound
+        } else {
+            ErrorKind::Io
+        };
         Error {
-            kind: ErrorKind::Io,
+            kind,
             message: error.to_string(),
             source: Some(Box::new(error)),
         }
@@ -133,8 +149,10 @@ mod tests {
     fn io_errors_keep_kind_and_context() {
         let error = Error::from(io::Error::new(io::ErrorKind::NotFound, "missing"))
             .context("reading settings");
-        assert_eq!(error.kind(), ErrorKind::Io);
+        assert_eq!(error.kind(), ErrorKind::NotFound);
         assert_eq!(error.to_string(), "reading settings: missing");
+        let failed = Error::from(io::Error::new(io::ErrorKind::PermissionDenied, "denied"));
+        assert_eq!(failed.kind(), ErrorKind::Io);
     }
 
     #[test]

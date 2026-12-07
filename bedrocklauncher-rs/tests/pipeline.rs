@@ -19,7 +19,11 @@ const RELEASE_URL: &str = "http://assets1.xboxlive.com/dlp/x/Microsoft.Minecraft
 
 fn scratch(name: &str) -> PathBuf {
     let mut root = std::env::temp_dir();
-    root.push(format!("bedrocklauncher-it-{}-{}", std::process::id(), name));
+    root.push(format!(
+        "bedrocklauncher-it-{}-{}",
+        std::process::id(),
+        name
+    ));
     let _ = fs::remove_dir_all(&root);
     fs::create_dir_all(&root).unwrap();
     root
@@ -93,14 +97,31 @@ fn app<'a>(
     let profiles = ProfileStore::load_with_selection(&paths.profiles_file(), None, None).unwrap();
     let mut versions = bedrocklauncher::launcher::VersionService::new(paths.clone());
     versions.load().unwrap();
-    App::new(paths, Settings::default(), profiles, versions, runner, transport)
+    App::new(
+        paths,
+        Settings::default(),
+        profiles,
+        versions,
+        runner,
+        transport.map(|transport| transport as &dyn bedrocklauncher::net::Transport),
+    )
 }
 
 fn gdk_version() -> Version {
-    let package =
-        GdkPackageIdentity::new("Microsoft.MinecraftUWP", [1, 21, 12004, 0], "x64", "8wekyb3d8bbwe")
-            .unwrap();
-    let mut version = Version::new("gdk-uuid", "gdk-uuid", "1.21.12004.0", VersionType::Release, "x64");
+    let package = GdkPackageIdentity::new(
+        "Microsoft.MinecraftUWP",
+        [1, 21, 12004, 0],
+        "x64",
+        "8wekyb3d8bbwe",
+    )
+    .unwrap();
+    let mut version = Version::new(
+        "gdk-uuid",
+        "gdk-uuid",
+        "1.21.12004.0",
+        VersionType::Release,
+        "x64",
+    );
     version.package_type = PackageType::Gdk;
     version.required_gdk_package = Some(package);
     version
@@ -112,7 +133,7 @@ fn catalogue_install_and_launch_end_to_end() {
     let transport = ScriptedTransport::new();
     transport.ok(
         bedrocklauncher::launcher::versions::gdk_links_url(),
-        format!(r#"{{"release":{{"1.21.120.4":["{}"]}}}}"#, RELEASE_URL),
+        format!(r#"{{"release":{{"1.21.120.4":["{RELEASE_URL}"]}}}}"#),
     );
     let archive = stored_zip(&[
         ("AppxManifest.xml", b"<Package/>".as_slice()),
@@ -124,6 +145,15 @@ fn catalogue_install_and_launch_end_to_end() {
         "Get-AppxPackage",
         "Microsoft.MinecraftUWP_1.21.12004.0_x64__8wekyb3d8bbwe|Microsoft.MinecraftUWP_8wekyb3d8bbwe|C:\\WindowsApps\\mc|x64",
     );
+
+    // A store build in the catalogue, so the installation below resolves.
+    let layout = LauncherPaths::new(&root, true, "", None);
+    layout.prepare().unwrap();
+    fs::write(
+        layout.winstore_versions_file(),
+        r#"[["1.21.50.1","uwp-uuid",0,"x64",0]]"#,
+    )
+    .unwrap();
 
     let mut app = app(&root, &runner, Some(&transport));
 
@@ -154,7 +184,13 @@ fn catalogue_install_and_launch_end_to_end() {
     assert!(manager.is_installed(&gdk));
 
     // 3. Install a UWP build from an unpacked archive and select it in the profile.
-    let uwp = Version::new("uwp-uuid", "Microsoft.MinecraftUWP", "1.21.50.1", VersionType::Release, "x64");
+    let uwp = Version::new(
+        "uwp-uuid",
+        "Microsoft.MinecraftUWP",
+        "1.21.50.1",
+        VersionType::Release,
+        "x64",
+    );
     app.ensure_first_profile().unwrap();
     let profile_uuid = app.profiles().current_profile.clone().unwrap();
     let archive_path = root.join("downloads").join("1.21.50.1-x64.appx");
@@ -164,14 +200,22 @@ fn catalogue_install_and_launch_end_to_end() {
     assert_eq!(report.failed_steps(), 0);
     assert!(manager.is_installed(&uwp));
 
+    // The installation folder mirrors the version folder (`<profile>/<installation>`).
+    let profile_dir = app
+        .paths()
+        .profile_directory(&app.profiles().profile(&profile_uuid).unwrap().directory());
     let mut installation = Installation::new("Survival", "uwp-uuid");
+    let game_dir = profile_dir.join(installation.directory_label());
+    fs::create_dir_all(&game_dir).unwrap();
+    fs::write(game_dir.join("AppxManifest.xml"), b"<Package/>").unwrap();
+    fs::write(game_dir.join("Minecraft.Windows.exe"), b"exe").unwrap();
     installation.installation_uuid = "survival".to_owned();
     assert!(app
         .profiles_mut()
         .profile_mut(&profile_uuid)
         .unwrap()
         .add(installation));
-    app.save().unwrap();
+    app.save_with_selection().unwrap();
 
     // The launch pipeline registers the loose package, activates the protocol and records the
     // play time.
@@ -186,7 +230,10 @@ fn catalogue_install_and_launch_end_to_end() {
     // 4. The state survives a reload.
     let reloaded = App::load(&root, &runner, None).unwrap();
     assert_eq!(reloaded.profiles().len(), 1);
-    assert_eq!(reloaded.profiles().current_installation.as_deref(), Some("survival"));
+    assert_eq!(
+        reloaded.profiles().current_installation.as_deref(),
+        Some("survival")
+    );
     let _ = fs::remove_dir_all(&root);
 }
 
@@ -225,8 +272,13 @@ fn command_line_runs_against_a_data_folder() {
     assert!(paths.text().contains("downloads"));
 
     let install = cli::run(
-        &Cli::parse(vec!["--data".to_owned(), root_text.clone(), "install".to_owned(), "nope".to_owned()])
-            .unwrap(),
+        &Cli::parse(vec![
+            "--data".to_owned(),
+            root_text.clone(),
+            "install".to_owned(),
+            "nope".to_owned(),
+        ])
+        .unwrap(),
         &context,
     );
     assert_eq!(install.code, 1);
@@ -246,6 +298,9 @@ fn corrupt_state_is_reported_not_fatal() {
     fs::write(paths.settings_file(), "{ also broken").unwrap();
     let runner = ScriptedRunner::new();
     let app = App::load(&root, &runner, None).unwrap();
-    assert_eq!(app.settings().current_theme, bedrocklauncher::config::settings::DEFAULT_THEME);
+    assert_eq!(
+        app.settings().current_theme,
+        bedrocklauncher::config::settings::DEFAULT_THEME
+    );
     let _ = fs::remove_dir_all(&root);
 }

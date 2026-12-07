@@ -313,15 +313,27 @@ mod tests {
         assert_eq!(VersionType::from_number(2), VersionType::Preview);
         assert_eq!(PackageType::parse("gdk"), Some(PackageType::Gdk));
         assert_eq!(PackageType::as_str(PackageType::Uwp), "UWP");
-        assert_eq!(VersionType::Preview.family_name(), "Microsoft.MinecraftWindowsBeta_8wekyb3d8bbwe");
+        assert_eq!(
+            VersionType::Preview.family_name(),
+            "Microsoft.MinecraftWindowsBeta_8wekyb3d8bbwe"
+        );
         assert_eq!(VersionType::Release.uri_scheme(), "minecraft");
-        assert_eq!(VersionType::Preview.gdk_data_folder(), "Minecraft Bedrock Preview");
+        assert_eq!(
+            VersionType::Preview.gdk_data_folder(),
+            "Minecraft Bedrock Preview"
+        );
     }
 
     #[test]
     fn display_names_follow_the_original_rules() {
-        assert_eq!(sample(VersionType::Beta).display_name(), "1.21.120.4 (Beta) [UWP]");
-        assert_eq!(sample(VersionType::Release).display_name(), "1.21.120.4 [UWP]");
+        assert_eq!(
+            sample(VersionType::Beta).display_name(),
+            "1.21.120.4 (Beta) [UWP]"
+        );
+        assert_eq!(
+            sample(VersionType::Release).display_name(),
+            "1.21.120.4 [UWP]"
+        );
         let preview = sample(VersionType::Preview);
         assert_eq!(preview.display_name(), "1.21.120.4 (Preview) [UWP]");
         let custom = sample(VersionType::Release).with_custom_name("My Build");
@@ -331,7 +343,13 @@ mod tests {
     #[test]
     fn folder_names_prefer_readable_versions() {
         assert_eq!(sample(VersionType::Release).folder_name(), "1.21.120.4");
-        let latest = Version::new(LATEST_RELEASE_UUID, "", "Latest Release", VersionType::Release, "x64");
+        let latest = Version::new(
+            LATEST_RELEASE_UUID,
+            "",
+            "Latest Release",
+            VersionType::Release,
+            "x64",
+        );
         assert_eq!(latest.folder_name(), "latest_release");
     }
 
@@ -339,7 +357,10 @@ mod tests {
     fn sorting_is_newest_first() {
         let older = Version::new("a", "a", "1.9.0.0", VersionType::Release, "x64");
         let newer = Version::new("b", "b", "1.10.0.0", VersionType::Release, "x64");
-        assert_eq!(older.compare_newest_first(&newer), std::cmp::Ordering::Greater);
+        assert_eq!(
+            older.compare_newest_first(&newer),
+            std::cmp::Ordering::Greater
+        );
         let mut list = vec![older, newer];
         list.sort_by(|a, b| a.compare_newest_first(b));
         assert_eq!(list[0].name, "1.10.0.0");
@@ -348,15 +369,30 @@ mod tests {
     #[test]
     fn latest_versions_resolve_against_the_catalog() {
         let catalog = vec![sample(VersionType::Release), sample(VersionType::Preview)];
-        let latest = Version::new(LATEST_PREVIEW_UUID, "", "Latest Preview", VersionType::Preview, "x64");
-        assert_eq!(latest.resolve_latest(&catalog).unwrap().version_type, VersionType::Preview);
+        let latest = Version::new(
+            LATEST_PREVIEW_UUID,
+            "",
+            "Latest Preview",
+            VersionType::Preview,
+            "x64",
+        );
+        assert_eq!(
+            latest.resolve_latest(&catalog).unwrap().version_type,
+            VersionType::Preview
+        );
         let unknown = Version::new("x", "x", "1.0.0.0", VersionType::Release, "x64");
         assert!(unknown.resolve_latest(&catalog).is_none());
     }
 
     #[test]
     fn gdk_versions_carry_their_package() {
-        let package = GdkPackageIdentity::new("Microsoft.MinecraftUWP", [1, 21, 12004, 0], "x64", "8wekyb3d8bbwe").unwrap();
+        let package = GdkPackageIdentity::new(
+            "Microsoft.MinecraftUWP",
+            [1, 21, 12004, 0],
+            "x64",
+            "8wekyb3d8bbwe",
+        )
+        .unwrap();
         let version = sample(VersionType::Release).with_gdk_package(package.clone());
         assert!(version.is_gdk());
         assert_eq!(version.required_gdk_package.as_ref(), Some(&package));

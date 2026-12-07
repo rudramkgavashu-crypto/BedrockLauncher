@@ -4,7 +4,9 @@ use std::path::{Path, PathBuf};
 
 use crate::error::{Error, Result};
 use crate::model::gdk::{GdkPackageIdentity, InstallRecord, INSTALL_RECORD_FILE};
-use crate::model::{Version, VersionType, LATEST_BETA_UUID, LATEST_PREVIEW_UUID, LATEST_RELEASE_UUID};
+use crate::model::{
+    Version, VersionType, LATEST_BETA_UUID, LATEST_PREVIEW_UUID, LATEST_RELEASE_UUID,
+};
 use crate::util::json::Json;
 use crate::util::text::{sanitize_file_name, VersionNumber};
 use crate::util::{fs, Timestamp};
@@ -198,9 +200,13 @@ impl Installation {
                 LATEST_PREVIEW_UUID => VersionType::Preview,
                 _ => VersionType::Beta,
             };
-            return catalog.iter().find(|version| version.version_type == wanted);
+            return catalog
+                .iter()
+                .find(|version| version.version_type == wanted);
         }
-        catalog.iter().find(|version| version.uuid == self.version_uuid)
+        catalog
+            .iter()
+            .find(|version| version.uuid == self.version_uuid)
     }
 
     /// Version name shown next to the installation (`???` until the catalogue has loaded).
@@ -241,19 +247,20 @@ impl Installation {
 
     /// Serialises to the C# profile JSON layout.
     pub fn to_json(&self) -> Json {
-        crate::util::json::object(
-            [
-                ("DisplayName", Json::from(self.display_name.as_str())),
-                ("VersionUUID", Json::from(self.version_uuid.as_str())),
-                ("IconPath", Json::from(self.icon_path.as_str())),
-                ("IsCustomIcon", Json::from(self.is_custom_icon)),
-                ("DirectoryName", Json::from(self.directory_name.as_str())),
-                ("ReadOnly", Json::from(self.read_only)),
-                ("VersioningMode", Json::from(self.versioning_mode.number())),
-                ("LastPlayed", Json::from(self.last_played.to_iso8601())),
-                ("InstallationUUID", Json::from(self.installation_uuid.as_str())),
-            ],
-        )
+        crate::util::json::object([
+            ("DisplayName", Json::from(self.display_name.as_str())),
+            ("VersionUUID", Json::from(self.version_uuid.as_str())),
+            ("IconPath", Json::from(self.icon_path.as_str())),
+            ("IsCustomIcon", Json::from(self.is_custom_icon)),
+            ("DirectoryName", Json::from(self.directory_name.as_str())),
+            ("ReadOnly", Json::from(self.read_only)),
+            ("VersioningMode", Json::from(self.versioning_mode.number())),
+            ("LastPlayed", Json::from(self.last_played.to_iso8601())),
+            (
+                "InstallationUUID",
+                Json::from(self.installation_uuid.as_str()),
+            ),
+        ])
     }
 
     /// Reads a profile entry. Missing optional members fall back to defaults; a malformed
@@ -371,7 +378,10 @@ pub fn same_version(left: &Version, right: &Version) -> bool {
 
 /// Compares version names for equality, tolerating an unparsable store name.
 pub fn version_names_equal(left: &str, right: &str) -> bool {
-    match (VersionNumber::parse_prefix(left), VersionNumber::parse_prefix(right)) {
+    match (
+        VersionNumber::parse_prefix(left),
+        VersionNumber::parse_prefix(right),
+    ) {
         (Some(a), Some(b)) => a == b,
         _ => left.eq_ignore_ascii_case(right),
     }
@@ -379,7 +389,7 @@ pub fn version_names_equal(left: &str, right: &str) -> bool {
 
 /// Maps an error from a launch attempt into a user facing message.
 pub fn launch_error_message(error: &Error) -> String {
-    format!("The game could not be launched: {}", error)
+    format!("The game could not be launched: {error}")
 }
 
 #[cfg(test)]
@@ -391,7 +401,11 @@ mod tests {
 
     fn scratch(name: &str) -> PathBuf {
         let mut path = std::env::temp_dir();
-        path.push(format!("bedrocklauncher-inst-{}-{}", std::process::id(), name));
+        path.push(format!(
+            "bedrocklauncher-inst-{}-{}",
+            std::process::id(),
+            name
+        ));
         let _ = fs::remove_dir_all(&path);
         fs::create_dir_all(&path).unwrap();
         path
@@ -434,7 +448,13 @@ mod tests {
             Version::new("p1", "p", "1.21.130.20", VersionType::Preview, "x64"),
         ];
         assert_eq!(release.resolve(&catalog).unwrap().name, "1.21.120.4");
-        assert_eq!(Installation::latest_preview().resolve(&catalog).unwrap().name, "1.21.130.20");
+        assert_eq!(
+            Installation::latest_preview()
+                .resolve(&catalog)
+                .unwrap()
+                .name,
+            "1.21.130.20"
+        );
     }
 
     #[test]
@@ -481,7 +501,13 @@ mod tests {
     #[test]
     fn gdk_install_detection() {
         let root = scratch("gdk");
-        let package = GdkPackageIdentity::new("Microsoft.MinecraftUWP", [1, 21, 12004, 0], "x64", "8wekyb3d8bbwe").unwrap();
+        let package = GdkPackageIdentity::new(
+            "Microsoft.MinecraftUWP",
+            [1, 21, 12004, 0],
+            "x64",
+            "8wekyb3d8bbwe",
+        )
+        .unwrap();
         let mut version = Version::new("g", "g", "1.21.120.4", VersionType::Release, "x64");
         version.package_type = PackageType::Gdk;
         version.required_gdk_package = Some(package.clone());
@@ -507,7 +533,13 @@ mod tests {
     #[test]
     fn gdk_install_records_validate() {
         let root = scratch("gdk-record");
-        let package = GdkPackageIdentity::new("Microsoft.MinecraftUWP", [1, 21, 12004, 0], "x64", "8wekyb3d8bbwe").unwrap();
+        let package = GdkPackageIdentity::new(
+            "Microsoft.MinecraftUWP",
+            [1, 21, 12004, 0],
+            "x64",
+            "8wekyb3d8bbwe",
+        )
+        .unwrap();
         let mut version = Version::new("g", "g", "1.21.120.4", VersionType::Release, "x64");
         version.package_type = PackageType::Gdk;
         version.required_gdk_package = Some(package.clone());
@@ -521,7 +553,13 @@ mod tests {
         assert!(read_install_record(&directory).is_some());
 
         // A record for another package does not count.
-        let other = GdkPackageIdentity::new("Microsoft.MinecraftUWP", [1, 21, 12005, 0], "x64", "8wekyb3d8bbwe").unwrap();
+        let other = GdkPackageIdentity::new(
+            "Microsoft.MinecraftUWP",
+            [1, 21, 12005, 0],
+            "x64",
+            "8wekyb3d8bbwe",
+        )
+        .unwrap();
         let mut version2 = version.clone();
         version2.required_gdk_package = Some(other);
         assert!(!installation.is_installed(&root, Some(&version2)));
@@ -543,11 +581,20 @@ mod tests {
 
     #[test]
     fn version_modes_map_to_sentinels() {
-        assert_eq!(VersioningMode::LatestRelease.sentinel(), Some(LATEST_RELEASE_UUID));
+        assert_eq!(
+            VersioningMode::LatestRelease.sentinel(),
+            Some(LATEST_RELEASE_UUID)
+        );
         assert_eq!(VersioningMode::None.sentinel(), None);
-        assert_eq!(VersioningMode::from_number(2), VersioningMode::LatestRelease);
+        assert_eq!(
+            VersioningMode::from_number(2),
+            VersioningMode::LatestRelease
+        );
         assert_eq!(InstallationSort::from_number(1), InstallationSort::Name);
-        assert_eq!(InstallationSort::parse("latestplayed"), Some(InstallationSort::LatestPlayed));
+        assert_eq!(
+            InstallationSort::parse("latestplayed"),
+            Some(InstallationSort::LatestPlayed)
+        );
         assert_eq!(InstallationSort::parse("nope"), None);
     }
 

@@ -105,7 +105,12 @@ pub fn trace(message: impl AsRef<str>) {
 }
 
 fn emit(level: Level, message: &str) {
-    let line = format!("[{}] {:<5} {}", Timestamp::now().to_log_stamp(), level.label(), message);
+    let line = format!(
+        "[{}] {:<5} {}",
+        Timestamp::now().to_log_stamp(),
+        level.label(),
+        message
+    );
 
     let (should_print, quiet) = match sink().lock() {
         Ok(mut sink) => {
@@ -125,7 +130,7 @@ fn emit(level: Level, message: &str) {
 
     if should_print && !quiet {
         let mut stderr = std::io::stderr().lock();
-        let _ = writeln!(stderr, "{}", line);
+        let _ = writeln!(stderr, "{line}");
     }
 }
 

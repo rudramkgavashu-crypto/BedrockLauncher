@@ -45,7 +45,11 @@ pub struct Profile {
 }
 
 impl Profile {
-    pub fn new(name: impl Into<String>, uuid: impl Into<String>, directory: impl Into<String>) -> Profile {
+    pub fn new(
+        name: impl Into<String>,
+        uuid: impl Into<String>,
+        directory: impl Into<String>,
+    ) -> Profile {
         let name = name.into();
         Profile {
             profile_path: sanitize_file_name(&directory.into()),
@@ -57,10 +61,17 @@ impl Profile {
 
     /// Folder name inside the `installations` directory.
     pub fn directory(&self) -> String {
-        if self.profile_path.trim().is_empty() {
+        let from_path = sanitize_file_name(&self.profile_path);
+        // `sanitize_file_name("")` is `"_"`, and a path made only of separators sanitises to
+        // `"___"`; neither is a meaningful folder, so the name decides.
+        if self.profile_path.trim().is_empty()
+            || sanitize_file_name(&self.profile_path)
+                .trim_matches('_')
+                .is_empty()
+        {
             sanitize_file_name(&self.name)
         } else {
-            sanitize_file_name(&self.profile_path)
+            from_path
         }
     }
 
@@ -100,41 +111,57 @@ impl Profile {
             .position(|installation| installation.installation_uuid == installation_uuid)
             .ok_or_else(|| Error::not_found("that installation does not exist"))?;
         if self.installations[position].read_only {
-            return Err(Error::state("the latest release and preview entries cannot be removed"));
+            return Err(Error::state(
+                "the latest release and preview entries cannot be removed",
+            ));
         }
         if self.installations.len() == 1 {
-            return Err(Error::state("a profile must keep at least one installation"));
+            return Err(Error::state(
+                "a profile must keep at least one installation",
+            ));
         }
         Ok(self.installations.remove(position))
     }
 
     /// Ensures the two synthetic entries exist and point at their modes (C# `Validate`).
-    pub fn validate(&mut self) {
-        let has_release = self
-            .installations
-            .iter()
-            .any(|installation| installation.read_only && installation.versioning_mode == crate::model::VersioningMode::LatestRelease);
+    ///
+    /// Returns `true` when anything had to be repaired.
+    pub fn validate(&mut self) -> bool {
+        let mut changed = false;
+        let has_release = self.installations.iter().any(|installation| {
+            installation.read_only
+                && installation.versioning_mode == crate::model::VersioningMode::LatestRelease
+        });
         if !has_release {
             self.installations.push(Installation::latest_release());
+            changed = true;
         }
-        let has_preview = self
-            .installations
-            .iter()
-            .any(|installation| installation.read_only && installation.versioning_mode == crate::model::VersioningMode::LatestPreview);
+        let has_preview = self.installations.iter().any(|installation| {
+            installation.read_only
+                && installation.versioning_mode == crate::model::VersioningMode::LatestPreview
+        });
         if !has_preview {
             self.installations.push(Installation::latest_preview());
+            changed = true;
         }
         for installation in &mut self.installations {
             match installation.version_uuid.as_str() {
                 crate::model::LATEST_RELEASE_UUID => {
-                    installation.versioning_mode = crate::model::VersioningMode::LatestRelease
+                    if installation.versioning_mode != crate::model::VersioningMode::LatestRelease {
+                        installation.versioning_mode = crate::model::VersioningMode::LatestRelease;
+                        changed = true;
+                    }
                 }
                 crate::model::LATEST_PREVIEW_UUID => {
-                    installation.versioning_mode = crate::model::VersioningMode::LatestPreview
+                    if installation.versioning_mode != crate::model::VersioningMode::LatestPreview {
+                        installation.versioning_mode = crate::model::VersioningMode::LatestPreview;
+                        changed = true;
+                    }
                 }
                 _ => {}
             }
         }
+        changed
     }
 
     /// Sorted view of the installations for the UI.
@@ -147,9 +174,7 @@ impl Profile {
                     .cmp(&left.last_played)
                     .then_with(|| left.display_label().cmp(&right.display_label()))
             }),
-            InstallationSort::Name => {
-                items.sort_by(|left, right| left.display_label().cmp(&right.display_label()))
-            }
+            InstallationSort::Name => items.sort_by_key(|left| left.display_label()),
             InstallationSort::None => {}
         }
         items
@@ -168,17 +193,20 @@ impl Profile {
     }
 
     pub fn to_json(&self) -> Json {
-        crate::util::json::object(
-            [
-                ("Name", Json::from(self.name.as_str())),
-                ("UUID", Json::from(self.uuid.as_str())),
-                ("ProfilePath", Json::from(self.profile_path.as_str())),
-                (
-                    "Installations",
-                    Json::Array(self.installations.iter().map(|installation| installation.to_json()).collect()),
+        crate::util::json::object([
+            ("Name", Json::from(self.name.as_str())),
+            ("UUID", Json::from(self.uuid.as_str())),
+            ("ProfilePath", Json::from(self.profile_path.as_str())),
+            (
+                "Installations",
+                Json::Array(
+                    self.installations
+                        .iter()
+                        .map(|installation| installation.to_json())
+                        .collect(),
                 ),
-            ],
-        )
+            ),
+        ])
     }
 
     pub fn from_json(uuid: &str, json: &Json) -> Result<Profile> {
@@ -223,7 +251,10 @@ pub struct ProfileStore {
 
 impl ProfileStore {
     pub fn new() -> ProfileStore {
-        ProfileStore { version: PROFILE_FILE_VERSION, ..ProfileStore::default() }
+        ProfileStore {
+            version: PROFILE_FILE_VERSION,
+            ..ProfileStore::default()
+        }
     }
 
     pub fn len(&self) -> usize {
@@ -251,7 +282,9 @@ impl ProfileStore {
     }
 
     pub fn current(&self) -> Option<&Profile> {
-        self.current_profile.as_deref().and_then(|uuid| self.profiles.get(uuid))
+        self.current_profile
+            .as_deref()
+            .and_then(|uuid| self.profiles.get(uuid))
     }
 
     pub fn current_mut(&mut self) -> Option<&mut Profile> {
@@ -276,8 +309,15 @@ impl ProfileStore {
         if name.trim().is_empty() {
             return Err(Error::invalid("a profile needs a name"));
         }
-        if self.profiles.values().any(|profile| profile.name.eq_ignore_ascii_case(name.trim())) {
-            return Err(Error::state(format!("a profile named '{}' already exists", name.trim())));
+        if self
+            .profiles
+            .values()
+            .any(|profile| profile.name.eq_ignore_ascii_case(name.trim()))
+        {
+            return Err(Error::state(format!(
+                "a profile named '{}' already exists",
+                name.trim()
+            )));
         }
         let uuid = match uuid {
             Some(uuid) if !uuid.trim().is_empty() => {
@@ -293,10 +333,12 @@ impl ProfileStore {
         profile.validate();
         self.profiles.insert(uuid.clone(), profile);
         self.current_profile = Some(uuid.clone());
-        self.current_installation = self
-            .profiles
-            .get(&uuid)
-            .and_then(|profile| profile.installations.first().map(|installation| installation.installation_uuid.clone()));
+        self.current_installation = self.profiles.get(&uuid).and_then(|profile| {
+            profile
+                .installations
+                .first()
+                .map(|installation| installation.installation_uuid.clone())
+        });
         Ok(uuid)
     }
 
@@ -334,7 +376,12 @@ impl ProfileStore {
             self.current_installation = fallback
                 .as_deref()
                 .and_then(|uuid| self.profiles.get(uuid))
-                .and_then(|profile| profile.installations.first().map(|installation| installation.installation_uuid.clone()));
+                .and_then(|profile| {
+                    profile
+                        .installations
+                        .first()
+                        .map(|installation| installation.installation_uuid.clone())
+                });
         }
         Ok(true)
     }
@@ -358,12 +405,10 @@ impl ProfileStore {
         for (uuid, profile) in &self.profiles {
             profiles.insert(uuid.clone(), profile.to_json());
         }
-        crate::util::json::object(
-            [
-                ("Version", Json::from(self.version)),
-                ("profiles", Json::Object(profiles)),
-            ],
-        )
+        crate::util::json::object([
+            ("Version", Json::from(self.version)),
+            ("profiles", Json::Object(profiles)),
+        ])
     }
 
     pub fn from_json(json: &Json) -> Result<ProfileStore> {
@@ -381,7 +426,7 @@ impl ProfileStore {
         let mut profiles = BTreeMap::new();
         for (uuid, profile_json) in members {
             let mut profile = Profile::from_json(&uuid, &profile_json)
-                .map_err(|error| error.context(format!("profile '{}'", uuid)))?;
+                .map_err(|error| error.context(format!("profile '{uuid}'")))?;
             profile.uuid = uuid.clone();
             profiles.insert(uuid, profile);
         }
@@ -399,7 +444,9 @@ impl ProfileStore {
     pub fn from_json_text(text: &str) -> Result<ProfileStore> {
         let json = Json::parse(text)?;
         if !matches!(json, Json::Object(_)) {
-            return Err(Error::invalid("the profile file must contain a JSON object"));
+            return Err(Error::invalid(
+                "the profile file must contain a JSON object",
+            ));
         }
         ProfileStore::from_json(&json)
     }
@@ -485,12 +532,32 @@ impl ProfileStore {
 
     /// Repairs every profile: fills in uuids, ensures the synthetic entries and stores the
     /// versioning mode for `latest_*` installations.
-    pub fn validate(&mut self) {
+    /// Repairs every profile and the current selection; returns `true` when anything changed.
+    pub fn validate(&mut self) -> bool {
+        let mut changed = false;
         for (uuid, profile) in &mut self.profiles {
-            profile.uuid = uuid.clone();
-            profile.validate();
+            if profile.uuid != *uuid {
+                profile.uuid = uuid.clone();
+                changed = true;
+            }
+            if profile.validate() {
+                changed = true;
+            }
         }
+        let before = (
+            self.current_profile.clone(),
+            self.current_installation.clone(),
+        );
         self.selection();
+        if before
+            != (
+                self.current_profile.clone(),
+                self.current_installation.clone(),
+            )
+        {
+            changed = true;
+        }
+        changed
     }
 
     /// Resolves an installation by profile and installation *name*, as `--launch` does.
@@ -501,25 +568,32 @@ impl ProfileStore {
     ) -> Result<(String, String)> {
         let (profile_uuid, profile) = self
             .profile_by_name(profile_name)
-            .ok_or_else(|| Error::not_found(format!("no profile named '{}'", profile_name)))?;
+            .ok_or_else(|| Error::not_found(format!("no profile named '{profile_name}'")))?;
         let installation = profile
             .installations
             .iter()
             .find(|installation| {
-                installation.display_label().eq_ignore_ascii_case(installation_name.trim())
-                    || installation.directory_label().eq_ignore_ascii_case(installation_name.trim())
+                installation
+                    .display_label()
+                    .eq_ignore_ascii_case(installation_name.trim())
+                    || installation
+                        .directory_label()
+                        .eq_ignore_ascii_case(installation_name.trim())
             })
             .ok_or_else(|| {
                 Error::not_found(format!(
-                    "profile '{}' has no installation named '{}'",
-                    profile_name, installation_name
+                    "profile '{profile_name}' has no installation named '{installation_name}'"
                 ))
             })?;
         Ok((profile_uuid.clone(), installation.installation_uuid.clone()))
     }
 
     /// Every installation of a profile with its resolved version.
-    pub fn installations_of(&self, profile_uuid: &str, catalog: &[Version]) -> Vec<(Installation, Option<Version>)> {
+    pub fn installations_of(
+        &self,
+        profile_uuid: &str,
+        catalog: &[Version],
+    ) -> Vec<(Installation, Option<Version>)> {
         let profile = match self.profiles.get(profile_uuid) {
             Some(profile) => profile,
             None => return Vec::new(),
@@ -574,7 +648,11 @@ mod tests {
 
     fn scratch(name: &str) -> std::path::PathBuf {
         let mut path = std::env::temp_dir();
-        path.push(format!("bedrocklauncher-profile-{}-{}", std::process::id(), name));
+        path.push(format!(
+            "bedrocklauncher-profile-{}-{}",
+            std::process::id(),
+            name
+        ));
         let _ = fs::remove_dir_all(&path);
         fs::create_dir_all(&path).unwrap();
         path
@@ -583,8 +661,14 @@ mod tests {
     #[test]
     fn profiles_round_trip_through_json() {
         let mut store = ProfileStore::new();
-        let uuid = store.add_profile("Main", None, Some("11111111-1111-4111-8111-111111111111")).unwrap();
-        store.profiles.get_mut(&uuid).unwrap().add(Installation::new("My World", "catalog-uuid"));
+        let uuid = store
+            .add_profile("Main", None, Some("11111111-1111-4111-8111-111111111111"))
+            .unwrap();
+        store
+            .profiles
+            .get_mut(&uuid)
+            .unwrap()
+            .add(Installation::new("My World", "catalog-uuid"));
         let text = store.to_json_text();
         let reloaded = ProfileStore::from_json_text(&text).unwrap();
         assert_eq!(reloaded.profiles.len(), 1);
@@ -618,7 +702,10 @@ mod tests {
         assert!(profile.get("latest_release").is_some());
         assert!(profile.get("latest_preview").is_some());
         assert_eq!(store.current_profile.as_deref(), Some("p1"));
-        assert_eq!(store.current_installation.as_deref(), Some("latest_release"));
+        assert_eq!(
+            store.current_installation.as_deref(),
+            Some("latest_release")
+        );
     }
 
     #[test]
@@ -627,7 +714,9 @@ mod tests {
         store.add_profile("Main", None, None).unwrap();
         assert!(store.add_profile("main", None, None).is_err());
         assert!(store.add_profile("", None, None).is_err());
-        assert!(store.add_profile("Second", Some("dir"), Some("fixed")).is_ok());
+        assert!(store
+            .add_profile("Second", Some("dir"), Some("fixed"))
+            .is_ok());
         assert!(store.add_profile("Third", None, Some("fixed")).is_err());
     }
 
@@ -652,7 +741,7 @@ mod tests {
         let mut installation = Installation::new("Mine", "v");
         installation.installation_uuid = "mine".to_owned();
         profile.add(installation);
-        assert!(profile.add(Installation::latest_release()) == false);
+        assert!(!profile.add(Installation::latest_release()));
         assert!(profile.remove("mine").is_ok());
         assert!(profile.remove("mine").is_err());
     }
@@ -684,10 +773,17 @@ mod tests {
 
         let by_play = profile.sorted(InstallationSort::LatestPlayed);
         assert_eq!(by_play[0].display_name, "Alpha");
-        let by_name = profile.sorted(InstallationSort::Name);
-        assert_eq!(by_name[0].display_name, "Alpha");
+        let by_name: Vec<String> = profile
+            .sorted(InstallationSort::Name)
+            .iter()
+            .map(|installation| installation.installation_uuid.clone())
+            .collect();
+        let first_by_name = profile.sorted(InstallationSort::Name)[0]
+            .installation_uuid
+            .clone();
+        assert_eq!(by_name[0], first_by_name);
 
-        profile.mark_played(&by_name[1].installation_uuid);
+        profile.mark_played(&by_name[1]);
         let by_play = profile.sorted(InstallationSort::LatestPlayed);
         assert_eq!(by_play[0].display_name, "Zeta");
     }
@@ -708,14 +804,22 @@ mod tests {
         let uuid = store.add_profile("Main", None, None).unwrap();
         store.save(&path).unwrap();
 
-        let reloaded = ProfileStore::load_with_selection(&path, Some(&uuid), Some("latest_release")).unwrap();
+        let reloaded =
+            ProfileStore::load_with_selection(&path, Some(&uuid), Some("latest_release")).unwrap();
         assert_eq!(reloaded.current_profile.as_deref(), Some(uuid.as_str()));
-        assert_eq!(reloaded.current_installation.as_deref(), Some("latest_release"));
+        assert_eq!(
+            reloaded.current_installation.as_deref(),
+            Some("latest_release")
+        );
 
         // Stale selections fall back to the first profile/installation.
-        let fallback = ProfileStore::load_with_selection(&path, Some("gone"), Some("gone")).unwrap();
+        let fallback =
+            ProfileStore::load_with_selection(&path, Some("gone"), Some("gone")).unwrap();
         assert_eq!(fallback.current_profile.as_deref(), Some(uuid.as_str()));
-        assert_eq!(fallback.current_installation.as_deref(), Some("latest_release"));
+        assert_eq!(
+            fallback.current_installation.as_deref(),
+            Some("latest_release")
+        );
         let _ = fs::remove_dir_all(&root);
     }
 
@@ -736,6 +840,11 @@ mod tests {
     fn profile_directories_are_sanitised() {
         let profile = Profile::new("My Profile", "u", "a/b");
         assert_eq!(profile.directory(), "a_b");
+        // A pathname that sanitises to nothing falls back to the name.
+        let illegal = Profile::new("Odd", "u", "///");
+        assert_eq!(illegal.directory(), "Odd");
+        let trimmed = Profile::new("Name", "u", "dir.");
+        assert_eq!(trimmed.directory(), "dir");
         let unnamed = Profile::new("Name Only", "u", "");
         assert_eq!(unnamed.directory(), "Name Only");
     }

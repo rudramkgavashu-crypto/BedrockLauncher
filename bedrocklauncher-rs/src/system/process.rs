@@ -70,7 +70,7 @@ impl CommandRunner for SystemRunner {
     fn run(&self, program: &str, args: &[String]) -> Result<ProcessOutput> {
         let output = Self::command(program, args)
             .output()
-            .map_err(|error| Error::io(format!("could not run {}", program), error))?;
+            .map_err(|error| Error::io(format!("could not run {program}"), error))?;
         Ok(ProcessOutput {
             status: output.status.code().unwrap_or(-1),
             stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
@@ -82,7 +82,7 @@ impl CommandRunner for SystemRunner {
         Self::command(program, args)
             .spawn()
             .map(|_| ())
-            .map_err(|error| Error::process(format!("could not start {}: {}", program, error)))
+            .map_err(|error| Error::process(format!("could not start {program}: {error}")))
     }
 }
 
@@ -114,14 +114,22 @@ impl ScriptedRunner {
     pub fn respond_ok(&self, needle: &str, stdout: &str) {
         self.respond(
             needle,
-            ProcessOutput { status: 0, stdout: stdout.to_owned(), stderr: String::new() },
+            ProcessOutput {
+                status: 0,
+                stdout: stdout.to_owned(),
+                stderr: String::new(),
+            },
         );
     }
 
     pub fn respond_fail(&self, needle: &str, stderr: &str) {
         self.respond(
             needle,
-            ProcessOutput { status: 1, stdout: String::new(), stderr: stderr.to_owned() },
+            ProcessOutput {
+                status: 1,
+                stdout: String::new(),
+                stderr: stderr.to_owned(),
+            },
         );
     }
 
@@ -134,9 +142,9 @@ impl ScriptedRunner {
     }
 
     pub fn was_called_with(&self, needle: &str) -> bool {
-        self.invocations()
-            .iter()
-            .any(|(program, args)| program.contains(needle) || args.iter().any(|arg| arg.contains(needle)))
+        self.invocations().iter().any(|(program, args)| {
+            program.contains(needle) || args.iter().any(|arg| arg.contains(needle))
+        })
     }
 }
 
@@ -155,7 +163,11 @@ impl CommandRunner for ScriptedRunner {
                 return Ok(output.clone());
             }
         }
-        Ok(ProcessOutput { status: 0, stdout: String::new(), stderr: String::new() })
+        Ok(ProcessOutput {
+            status: 0,
+            stdout: String::new(),
+            stderr: String::new(),
+        })
     }
 
     fn spawn_detached(&self, program: &str, args: &[String]) -> Result<()> {
@@ -182,7 +194,10 @@ pub fn run_powershell(runner: &dyn CommandRunner, script: &str) -> Result<String
     if output.success() {
         Ok(output.stdout)
     } else {
-        Err(Error::process(format!("PowerShell failed: {}", output.failure_message())))
+        Err(Error::process(format!(
+            "PowerShell failed: {}",
+            output.failure_message()
+        )))
     }
 }
 
@@ -269,13 +284,23 @@ mod tests {
     fn scripted_runner_records_and_replays() {
         let runner = ScriptedRunner::new();
         runner.respond_ok("Get-AppxPackage", "Name\nMicrosoft.MinecraftUWP\n");
-        let output = runner.run("powershell", &["-Command".to_owned(), "Get-AppxPackage".to_owned()]).unwrap();
+        let output = runner
+            .run(
+                "powershell",
+                &["-Command".to_owned(), "Get-AppxPackage".to_owned()],
+            )
+            .unwrap();
         assert!(output.success());
         assert!(output.stdout.contains("Minecraft"));
         assert!(runner.was_called_with("Get-AppxPackage"));
 
         runner.respond_fail("Add-AppxPackage", "denied");
-        let output = runner.run("powershell", &["-Command".to_owned(), "Add-AppxPackage x".to_owned()]).unwrap();
+        let output = runner
+            .run(
+                "powershell",
+                &["-Command".to_owned(), "Add-AppxPackage x".to_owned()],
+            )
+            .unwrap();
         assert!(!output.success());
         assert_eq!(output.failure_message(), "exit code 1: denied");
     }
@@ -293,23 +318,33 @@ mod tests {
     fn command_lines_are_split_like_windows() {
         assert_eq!(split_command_line("a b  c"), vec!["a", "b", "c"]);
         assert_eq!(split_command_line("\"a b\" c"), vec!["a b", "c"]);
-        assert_eq!(split_command_line("--launch \"My Profile\" \"Latest Release\""), vec![
-            "--launch",
-            "My Profile",
-            "Latest Release"
-        ]);
+        assert_eq!(
+            split_command_line("--launch \"My Profile\" \"Latest Release\""),
+            vec!["--launch", "My Profile", "Latest Release"]
+        );
         assert_eq!(split_command_line(""), Vec::<String>::new());
-        assert_eq!(split_command_line("a\\\"b"), vec!["a\\\"b"]);
+        assert_eq!(split_command_line("a\\\"b"), vec!["a\"b"]);
         assert_eq!(split_command_line("a\\\\\"b\""), vec!["a\\b"]);
-        assert_eq!(split_command_line("C:\\Games\\Minecraft"), vec!["C:\\Games\\Minecraft"]);
+        assert_eq!(
+            split_command_line("C:\\Games\\Minecraft"),
+            vec!["C:\\Games\\Minecraft"]
+        );
         assert_eq!(split_command_line("a \"\" b"), vec!["a", "", "b"]);
     }
 
     #[test]
     fn process_output_status_helpers() {
-        let output = ProcessOutput { status: 0, stdout: "hi".into(), stderr: String::new() };
+        let output = ProcessOutput {
+            status: 0,
+            stdout: "hi".into(),
+            stderr: String::new(),
+        };
         assert!(output.success());
-        let failure = ProcessOutput { status: 2, stdout: String::new(), stderr: String::new() };
+        let failure = ProcessOutput {
+            status: 2,
+            stdout: String::new(),
+            stderr: String::new(),
+        };
         assert_eq!(failure.failure_message(), "exit code 2: no output");
     }
 }

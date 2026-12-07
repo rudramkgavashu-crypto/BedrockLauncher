@@ -91,7 +91,10 @@ impl ZipArchive {
     pub fn read(&self, entry: &ZipEntry) -> Result<Vec<u8>> {
         let offset = entry.local_header_offset as usize;
         if u32_at(&self.bytes, offset) != Some(LOCAL_SIGNATURE) {
-            return Err(Error::invalid(format!("'{}' has no local header", entry.name)));
+            return Err(Error::invalid(format!(
+                "'{}' has no local header",
+                entry.name
+            )));
         }
         let name_len = u16_at(&self.bytes, offset + 26).unwrap_or(0) as usize;
         let extra_len = u16_at(&self.bytes, offset + 28).unwrap_or(0) as usize;
@@ -124,7 +127,10 @@ impl ZipArchive {
             )));
         }
         if crc32(&content) != entry.crc32 {
-            return Err(Error::invalid(format!("'{}' failed its CRC-32 check", entry.name)));
+            return Err(Error::invalid(format!(
+                "'{}' failed its CRC-32 check",
+                entry.name
+            )));
         }
         Ok(content)
     }
@@ -139,8 +145,9 @@ impl ZipArchive {
         let mut written = 0;
 
         for entry in &self.entries {
-            let relative = safe_relative_path(&entry.name)
-                .ok_or_else(|| Error::invalid(format!("'{}' escapes the destination folder", entry.name)))?;
+            let relative = safe_relative_path(&entry.name).ok_or_else(|| {
+                Error::invalid(format!("'{}' escapes the destination folder", entry.name))
+            })?;
             let target = destination.join(&relative);
 
             if entry.is_directory() {
@@ -152,8 +159,9 @@ impl ZipArchive {
                 fs::create_dir_all(parent)?;
             }
             let content = self.read(entry)?;
-            std::fs::write(&target, content)
-                .map_err(|error| Error::io(format!("could not write {}", target.display()), error))?;
+            std::fs::write(&target, content).map_err(|error| {
+                Error::io(format!("could not write {}", target.display()), error)
+            })?;
             written += 1;
         }
 
@@ -172,7 +180,9 @@ fn parse(bytes: Vec<u8>) -> Result<ZipArchive> {
     let disk_number = u16_at(&bytes, end + 4).unwrap_or(0);
     let central_disk = u16_at(&bytes, end + 6).unwrap_or(0);
     if disk_number != 0 || central_disk != 0 {
-        return Err(Error::invalid("multi-volume ZIP archives are not supported"));
+        return Err(Error::invalid(
+            "multi-volume ZIP archives are not supported",
+        ));
     }
 
     let entry_count = u16_at(&bytes, end + 10).unwrap_or(0) as usize;
@@ -187,7 +197,9 @@ fn parse(bytes: Vec<u8>) -> Result<ZipArchive> {
     let mut cursor = directory_offset;
     for _ in 0..entry_count {
         if u32_at(&bytes, cursor) != Some(CENTRAL_SIGNATURE) {
-            return Err(Error::invalid("the ZIP central directory is corrupt or truncated"));
+            return Err(Error::invalid(
+                "the ZIP central directory is corrupt or truncated",
+            ));
         }
         let flags = u16_at(&bytes, cursor + 8).unwrap_or(0);
         if flags & 1 == 1 {
@@ -233,7 +245,12 @@ fn parse(bytes: Vec<u8>) -> Result<ZipArchive> {
 /// Turns an entry name into a relative path, rejecting anything that could escape the root.
 fn safe_relative_path(name: &str) -> Option<PathBuf> {
     let mut path = PathBuf::new();
-    for segment in name.split('/') {
+    // Windows separators are normalised away, and a name starting with one is absolute.
+    let normalised = name.replace('\\', "/");
+    if normalised.starts_with('/') {
+        return None;
+    }
+    for segment in normalised.split('/') {
         if segment.is_empty() || segment == "." {
             continue;
         }
@@ -241,7 +258,7 @@ fn safe_relative_path(name: &str) -> Option<PathBuf> {
             return None;
         }
         // Reject drive letters and alternate data streams.
-        if segment.contains(':') || segment.contains('\\') {
+        if segment.contains(':') {
             return None;
         }
         path.push(segment);
@@ -317,7 +334,11 @@ struct BitReader<'a> {
 
 impl<'a> BitReader<'a> {
     fn new(data: &'a [u8]) -> BitReader<'a> {
-        BitReader { data, byte: 0, bit: 0 }
+        BitReader {
+            data,
+            byte: 0,
+            bit: 0,
+        }
     }
 
     fn bit(&mut self) -> Result<u32> {
@@ -397,7 +418,9 @@ impl Huffman {
             first = (first + count) << 1;
             code <<= 1;
         }
-        Err(Error::invalid("invalid Huffman code in the compressed stream"))
+        Err(Error::invalid(
+            "invalid Huffman code in the compressed stream",
+        ))
     }
 }
 
@@ -440,7 +463,9 @@ pub fn inflate(data: &[u8], expected_size: usize) -> Result<Vec<u8>> {
             _ => return Err(Error::invalid("invalid DEFLATE block type")),
         }
         if output.len() > limit {
-            return Err(Error::invalid("the compressed stream expands beyond its declared size"));
+            return Err(Error::invalid(
+                "the compressed stream expands beyond its declared size",
+            ));
         }
         if last == 1 {
             break;
@@ -454,7 +479,8 @@ fn inflate_stored(reader: &mut BitReader<'_>, output: &mut Vec<u8>) -> Result<()
     reader.align();
     let byte = reader.byte;
     let len = u16_at(reader.data, byte).ok_or_else(|| Error::invalid("truncated stored block"))?;
-    let nlen = u16_at(reader.data, byte + 2).ok_or_else(|| Error::invalid("truncated stored block"))?;
+    let nlen =
+        u16_at(reader.data, byte + 2).ok_or_else(|| Error::invalid("truncated stored block"))?;
     if len != !nlen {
         return Err(Error::invalid("stored block length check failed"));
     }
@@ -481,7 +507,10 @@ fn fixed_tables() -> (Huffman, Huffman) {
         };
     }
     let distance_lengths = [5u8; 30];
-    (Huffman::new(&literal_lengths), Huffman::new(&distance_lengths))
+    (
+        Huffman::new(&literal_lengths),
+        Huffman::new(&distance_lengths),
+    )
 }
 
 fn dynamic_tables(reader: &mut BitReader<'_>) -> Result<(Huffman, Huffman)> {
@@ -493,7 +522,9 @@ fn dynamic_tables(reader: &mut BitReader<'_>) -> Result<(Huffman, Huffman)> {
         return Err(Error::invalid("invalid dynamic Huffman table sizes"));
     }
 
-    const ORDER: [usize; 19] = [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15];
+    const ORDER: [usize; 19] = [
+        16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15,
+    ];
     let mut code_lengths = [0u8; 19];
     for index in 0..code_count {
         code_lengths[ORDER[index]] = reader.bits(3)? as u8;
@@ -526,7 +557,9 @@ fn dynamic_tables(reader: &mut BitReader<'_>) -> Result<(Huffman, Huffman)> {
             _ => return Err(Error::invalid("invalid code length symbol")),
         }
         if lengths.len() > total {
-            return Err(Error::invalid("too many code lengths in the compressed stream"));
+            return Err(Error::invalid(
+                "too many code lengths in the compressed stream",
+            ));
         }
     }
 
@@ -650,9 +683,8 @@ mod tests {
                 bits.push((code >> index) & 1 == 1);
             }
         }
-        for _ in 0..7 {
-            bits.push(false); // end-of-block symbol 256
-        }
+        // End-of-block symbol 256 is the fixed Huffman code 0000000.
+        bits.resize(bits.len() + 7, false);
         let mut output = Vec::new();
         for chunk in bits.chunks(8) {
             let mut byte = 0u8;
@@ -675,7 +707,13 @@ mod tests {
 
     #[test]
     fn reads_stored_archives() {
-        let bytes = build_zip(&[("AppxManifest.xml", b"<Package/>"), ("dir/file.txt", b"hello")], false);
+        let bytes = build_zip(
+            &[
+                ("AppxManifest.xml", b"<Package/>"),
+                ("dir/file.txt", b"hello"),
+            ],
+            false,
+        );
         let archive = ZipArchive::open(bytes).unwrap();
         assert_eq!(archive.len(), 2);
         let manifest = &archive.entries()[0];
@@ -707,10 +745,19 @@ mod tests {
         let mut root = std::env::temp_dir();
         root.push(format!("bedrocklauncher-zip-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
-        let bytes = build_zip(&[("AppxManifest.xml", b"<Package/>"), ("Assets/logo.png", b"png")], false);
+        let bytes = build_zip(
+            &[
+                ("AppxManifest.xml", b"<Package/>"),
+                ("Assets/logo.png", b"png"),
+            ],
+            false,
+        );
         let archive = ZipArchive::open(bytes).unwrap();
         assert_eq!(archive.extract_to(&root).unwrap(), 2);
-        assert_eq!(std::fs::read_to_string(root.join("AppxManifest.xml")).unwrap(), "<Package/>");
+        assert_eq!(
+            std::fs::read_to_string(root.join("AppxManifest.xml")).unwrap(),
+            "<Package/>"
+        );
         assert!(root.join("Assets/logo.png").exists());
         let _ = std::fs::remove_dir_all(&root);
     }
@@ -752,7 +799,10 @@ mod tests {
     #[test]
     fn crc_mismatch_is_reported() {
         let mut bytes = build_zip(&[("a.txt", b"payload")], false);
-        let position = bytes.windows(7).position(|window| window == b"payload").unwrap();
+        let position = bytes
+            .windows(7)
+            .position(|window| window == b"payload")
+            .unwrap();
         bytes[position] = b'P';
         let archive = ZipArchive::open(bytes).unwrap();
         assert!(archive.read(&archive.entries()[0]).is_err());
@@ -760,7 +810,10 @@ mod tests {
 
     #[test]
     fn safe_paths() {
-        assert_eq!(safe_relative_path("a/b.txt"), Some(PathBuf::from("a/b.txt")));
+        assert_eq!(
+            safe_relative_path("a/b.txt"),
+            Some(PathBuf::from("a/b.txt"))
+        );
         assert_eq!(safe_relative_path("./a"), Some(PathBuf::from("a")));
         assert_eq!(safe_relative_path("../a"), None);
         assert_eq!(safe_relative_path("C:/a"), None);

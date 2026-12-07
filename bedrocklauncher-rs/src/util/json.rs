@@ -44,20 +44,15 @@ impl fmt::Display for JsonError {
 impl std::error::Error for JsonError {}
 
 /// A JSON value.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub enum Json {
+    #[default]
     Null,
     Bool(bool),
     Number(f64),
     String(String),
     Array(Vec<Json>),
     Object(BTreeMap<String, Json>),
-}
-
-impl Default for Json {
-    fn default() -> Self {
-        Json::Null
-    }
 }
 
 impl From<bool> for Json {
@@ -121,15 +116,6 @@ impl From<Option<&str>> for Json {
     fn from(value: Option<&str>) -> Self {
         match value {
             Some(value) => Json::String(value.to_owned()),
-            None => Json::Null,
-        }
-    }
-}
-
-impl<T: Into<Json>> From<Option<T>> for Json {
-    fn from(value: Option<T>) -> Self {
-        match value {
-            Some(value) => value.into(),
             None => Json::Null,
         }
     }
@@ -253,7 +239,7 @@ impl Json {
     /// Required string member.
     pub fn require_str(&self, key: &str) -> Result<&str> {
         self.opt_str(key)?
-            .ok_or_else(|| Error::invalid(format!("missing required string '{}'", key)))
+            .ok_or_else(|| Error::invalid(format!("missing required string '{key}'")))
     }
 
     /// Optional boolean member. Numeric 0/1 is accepted because older configs wrote numbers.
@@ -270,6 +256,31 @@ impl Json {
         }
     }
 
+    /// The value itself as a string, for callers that already hold the member.
+    pub fn as_str(&self) -> Option<&str> {
+        match self {
+            Json::String(value) => Some(value),
+            _ => None,
+        }
+    }
+
+    /// The value itself as a boolean (numbers count as `!= 0`, matching [`Json::opt_bool`]).
+    pub fn as_bool(&self) -> Option<bool> {
+        match self {
+            Json::Bool(value) => Some(*value),
+            Json::Number(value) => Some(*value != 0.0),
+            _ => None,
+        }
+    }
+
+    /// The value itself as an integer, `None` when it is fractional or not a number.
+    pub fn as_i64(&self) -> Option<i64> {
+        match self {
+            Json::Number(value) if value.fract() == 0.0 && value.is_finite() => Some(*value as i64),
+            _ => None,
+        }
+    }
+
     pub fn bool_or(&self, key: &str, default: bool) -> Result<bool> {
         Ok(self.opt_bool(key)?.unwrap_or(default))
     }
@@ -280,7 +291,7 @@ impl Json {
             None | Some(Json::Null) => Ok(None),
             Some(Json::Number(value)) => {
                 if value.fract() != 0.0 || !value.is_finite() {
-                    Err(Error::invalid(format!("'{}' must be an integer", key)))
+                    Err(Error::invalid(format!("'{key}' must be an integer")))
                 } else {
                     Ok(Some(*value as i64))
                 }
@@ -401,15 +412,29 @@ struct Parser<'a> {
 
 impl<'a> Parser<'a> {
     fn new(text: &'a str) -> Self {
-        Parser { bytes: text.as_bytes(), text, pos: 0 }
+        Parser {
+            bytes: text.as_bytes(),
+            text,
+            pos: 0,
+        }
     }
 
     fn error(&self, message: impl Into<String>) -> JsonError {
         let offset = self.pos.min(self.bytes.len());
         let consumed = &self.text[..self.line_end(offset)];
         let line = consumed.matches('\n').count() + 1;
-        let column = consumed.rsplit('\n').next().map(|s| s.chars().count()).unwrap_or(1) + 1;
-        JsonError { message: message.into(), offset, line, column }
+        let column = consumed
+            .rsplit('\n')
+            .next()
+            .map(|s| s.chars().count())
+            .unwrap_or(1)
+            + 1;
+        JsonError {
+            message: message.into(),
+            offset,
+            line,
+            column,
+        }
     }
 
     /// Byte index of the next newline at or after `offset`, or the document length.
@@ -481,7 +506,7 @@ impl<'a> Parser<'a> {
             self.pos += literal.len();
             Ok(())
         } else {
-            Err(self.error(format!("expected '{}'", literal)))
+            Err(self.error(format!("expected '{literal}'")))
         }
     }
 
@@ -558,10 +583,8 @@ impl<'a> Parser<'a> {
                         b't' => out.push('\t'),
                         b'u' => out.push(self.parse_unicode_escape()?),
                         other => {
-                            return Err(self.error(format!(
-                                "invalid escape sequence '\\{}'",
-                                other as char
-                            )))
+                            return Err(self
+                                .error(format!("invalid escape sequence '\\{}'", other as char)))
                         }
                     }
                 }
@@ -670,7 +693,7 @@ impl<'a> Parser<'a> {
         let text = &self.text[start..self.pos];
         let value: f64 = text
             .parse()
-            .map_err(|_| self.error(format!("'{}' is not a valid number", text)))?;
+            .map_err(|_| self.error(format!("'{text}' is not a valid number")))?;
         if !value.is_finite() {
             return Err(self.error("number is out of range"));
         }
@@ -750,9 +773,13 @@ pub fn format_number(number: f64) -> String {
     if number.fract() == 0.0 && number.abs() < 1e15 {
         return format!("{}", number as i64);
     }
+    // Huge (or tiny) magnitudes use exponent notation, which is valid JSON and stays short.
+    if number.abs() >= 1e15 || number.abs() < 1e-6 {
+        return format!("{number:e}");
+    }
     let mut text = String::new();
     // `{}` on f64 uses the shortest representation that round-trips.
-    let _ = write!(&mut text, "{}", number);
+    let _ = write!(&mut text, "{number}");
     text
 }
 
@@ -812,7 +839,7 @@ mod tests {
             "tru",
             "{\"a\":1}{}",
         ] {
-            assert!(Json::parse(bad).is_err(), "expected {:?} to fail", bad);
+            assert!(Json::parse(bad).is_err(), "expected {bad:?} to fail");
         }
     }
 
@@ -841,7 +868,7 @@ mod tests {
     #[test]
     fn pretty_output_is_stable() {
         let value = object([
-            ("b", Json::from(1)),
+            ("b", Json::from(1i64)),
             ("a", Json::Array(vec![Json::from(true), Json::from("x")])),
         ]);
         let pretty = value.to_pretty();
@@ -858,7 +885,7 @@ mod tests {
         assert!(value.opt_bool("n").is_err());
         assert!(value.opt_i64("f").is_err());
         assert_eq!(value.i64_or("missing", 7).unwrap(), 7);
-        assert_eq!(value.bool_or("missing", true).unwrap(), true);
+        assert!(value.bool_or("missing", true).unwrap());
     }
 
     #[test]

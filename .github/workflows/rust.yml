@@ -17,7 +17,6 @@ env:
   CARGO_TERM_COLOR: always
   # The crate has no dependencies, so nothing may be fetched from a registry.
   CARGO_NET_OFFLINE: "true"
-  RUSTFLAGS: "-D warnings"
 
 jobs:
   build-and-test:
@@ -86,8 +85,6 @@ jobs:
   lint:
     name: Format and clippy
     runs-on: ubuntu-latest
-    # Lint findings are reported but do not block the build job above.
-    continue-on-error: true
 
     steps:
       - name: Checkout code
@@ -100,8 +97,9 @@ jobs:
 
       - name: Format check
         working-directory: bedrocklauncher-rs
+        # rustfmt does not read RUSTFLAGS, so warnings are denied explicitly by the Clippy step.
         run: cargo fmt --all -- --check
 
       - name: Clippy
         working-directory: bedrocklauncher-rs
-        run: cargo clippy --all-targets
+        run: cargo clippy --all-targets -- -D warnings

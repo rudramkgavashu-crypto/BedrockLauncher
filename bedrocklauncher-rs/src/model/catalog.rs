@@ -163,9 +163,14 @@ impl CatalogEntry {
             Json::from(self.package_type.number()),
         ];
         if self.package_type == PackageType::Gdk {
-            fields.push(Json::from(self.package_identity.clone().unwrap_or_default()));
+            fields.push(Json::from(
+                self.package_identity.clone().unwrap_or_default(),
+            ));
             fields.push(Json::Array(
-                self.download_urls.iter().map(|url| Json::from(url.as_str())).collect(),
+                self.download_urls
+                    .iter()
+                    .map(|url| Json::from(url.as_str()))
+                    .collect(),
             ));
         }
         Json::Array(fields)
@@ -176,7 +181,9 @@ impl CatalogEntry {
         if self.package_type != PackageType::Gdk {
             return None;
         }
-        self.package_identity.as_deref().and_then(GdkPackageIdentity::parse)
+        self.package_identity
+            .as_deref()
+            .and_then(GdkPackageIdentity::parse)
     }
 
     /// The row as a launchable [`Version`].
@@ -217,7 +224,9 @@ pub struct VersionCatalog {
 
 impl VersionCatalog {
     pub fn new() -> VersionCatalog {
-        VersionCatalog { entries: Vec::new() }
+        VersionCatalog {
+            entries: Vec::new(),
+        }
     }
 
     pub fn entries(&self) -> &[CatalogEntry] {
@@ -321,10 +330,9 @@ impl VersionCatalog {
         let discovered_urls =
             CatalogEntry::filter_urls_for_identity(&discovered.download_urls, &identity);
 
-        let position = self
-            .entries
-            .iter()
-            .position(|entry| entry.uuid == discovered.uuid && entry.package_type == PackageType::Gdk);
+        let position = self.entries.iter().position(|entry| {
+            entry.uuid == discovered.uuid && entry.package_type == PackageType::Gdk
+        });
 
         let position = match position {
             Some(position) => position,
@@ -351,10 +359,14 @@ impl VersionCatalog {
             return GdkMergeResult::IdentityConflict;
         }
 
-        let mut merged = CatalogEntry::filter_urls_for_identity(&persisted.download_urls, &persisted_identity);
+        let mut merged =
+            CatalogEntry::filter_urls_for_identity(&persisted.download_urls, &persisted_identity);
         let existing_count = merged.len();
         for url in discovered_urls {
-            if !merged.iter().any(|candidate| candidate.eq_ignore_ascii_case(&url)) {
+            if !merged
+                .iter()
+                .any(|candidate| candidate.eq_ignore_ascii_case(&url))
+            {
                 merged.push(url);
             }
         }
@@ -367,7 +379,10 @@ impl VersionCatalog {
 
     /// Launchable versions, newest first.
     pub fn versions(&self) -> Vec<Version> {
-        self.entries.iter().map(|entry| entry.to_version()).collect()
+        self.entries
+            .iter()
+            .map(|entry| entry.to_version())
+            .collect()
     }
 
     /// Newest version of a channel.
@@ -379,7 +394,7 @@ impl VersionCatalog {
 
     /// The stable uuid of a GDK catalogue row: `md5("gdk:<type>:<version>:<arch>")`.
     pub fn gdk_uuid(version_type: VersionType, version: &str, architecture: &str) -> String {
-        stable_uuid(&format!("gdk:{}:{}:{}", version_type, version, architecture))
+        stable_uuid(&format!("gdk:{version_type}:{version}:{architecture}"))
     }
 }
 
@@ -421,7 +436,14 @@ mod tests {
 
     #[test]
     fn rows_round_trip() {
-        let entry = CatalogEntry::gdk("1.21.120.4", "u2", VersionType::Preview, "x64", &identity(), vec![URL.into()]);
+        let entry = CatalogEntry::gdk(
+            "1.21.120.4",
+            "u2",
+            VersionType::Preview,
+            "x64",
+            &identity(),
+            vec![URL.into()],
+        );
         let json = entry.to_json();
         assert_eq!(json.as_array().len(), 7);
         assert_eq!(CatalogEntry::from_json(&json).unwrap(), entry);
@@ -432,7 +454,8 @@ mod tests {
 
     #[test]
     fn catalog_deduplicates_and_sorts() {
-        let text = r#"[["1.9.0.0","a",0,"x64",0],["1.10.0.0","b",0,"x64",0],["1.9.0.0","a",0,"x64",0]]"#;
+        let text =
+            r#"[["1.9.0.0","a",0,"x64",0],["1.10.0.0","b",0,"x64",0],["1.9.0.0","a",0,"x64",0]]"#;
         let catalog = VersionCatalog::from_json_text(text).unwrap();
         assert_eq!(catalog.len(), 2);
         assert_eq!(catalog.entries()[0].version, "1.10.0.0");
@@ -451,13 +474,21 @@ mod tests {
     #[test]
     fn gdk_merge_protects_identity() {
         let mut catalog = VersionCatalog::new();
-        let entry = CatalogEntry::gdk("1.21.120.4", "g1", VersionType::Release, "x64", &identity(), vec![URL.into()]);
+        let entry = CatalogEntry::gdk(
+            "1.21.120.4",
+            "g1",
+            VersionType::Release,
+            "x64",
+            &identity(),
+            vec![URL.into()],
+        );
         assert_eq!(catalog.merge_gdk(entry.clone()), GdkMergeResult::Added);
         // Same entry again: nothing changes.
         assert_eq!(catalog.merge_gdk(entry), GdkMergeResult::Unchanged);
 
         // A different identity for the same version is a conflict.
-        let other_identity = GdkPackageIdentity::new(GDK_NAME, [1, 21, 12005, 0], "x64", PUBLISHER).unwrap();
+        let other_identity =
+            GdkPackageIdentity::new(GDK_NAME, [1, 21, 12005, 0], "x64", PUBLISHER).unwrap();
         let conflicting = CatalogEntry::gdk(
             "1.21.120.4",
             "g1",
@@ -466,11 +497,24 @@ mod tests {
             &other_identity,
             vec![OTHER_URL.into()],
         );
-        assert_eq!(catalog.merge_gdk(conflicting), GdkMergeResult::IdentityConflict);
-        assert_eq!(catalog.find("g1").unwrap().required_package(), Some(identity()));
+        assert_eq!(
+            catalog.merge_gdk(conflicting),
+            GdkMergeResult::IdentityConflict
+        );
+        assert_eq!(
+            catalog.find("g1").unwrap().required_package(),
+            Some(identity())
+        );
 
         // Unresolvable discoveries are rejected.
-        let mut broken = CatalogEntry::gdk("1.21.120.4", "g1", VersionType::Release, "x64", &identity(), vec![]);
+        let mut broken = CatalogEntry::gdk(
+            "1.21.120.4",
+            "g1",
+            VersionType::Release,
+            "x64",
+            &identity(),
+            vec![],
+        );
         broken.package_identity = Some("junk".to_owned());
         assert_eq!(catalog.merge_gdk(broken), GdkMergeResult::Rejected);
     }
@@ -478,7 +522,14 @@ mod tests {
     #[test]
     fn gdk_merge_adds_new_mirrors() {
         let mut catalog = VersionCatalog::new();
-        let mut first = CatalogEntry::gdk("1.21.120.4", "g1", VersionType::Release, "x64", &identity(), vec![URL.into()]);
+        let mut first = CatalogEntry::gdk(
+            "1.21.120.4",
+            "g1",
+            VersionType::Release,
+            "x64",
+            &identity(),
+            vec![URL.into()],
+        );
         catalog.merge_gdk(first.clone());
         // A second mirror with the same file name keeps the identity but adds a location.
         let mirror = "http://d1.xboxlive.com/dlp/x/Microsoft.MinecraftUWP_1.21.12004.0_x64__8wekyb3d8bbwe.msixvc";
@@ -489,7 +540,11 @@ mod tests {
 
     #[test]
     fn url_filtering_keeps_only_matching_files() {
-        let urls = vec![URL.to_owned(), OTHER_URL.to_owned(), URL.to_ascii_uppercase()];
+        let urls = vec![
+            URL.to_owned(),
+            OTHER_URL.to_owned(),
+            URL.to_ascii_uppercase(),
+        ];
         let filtered = CatalogEntry::filter_urls_for_identity(&urls, &identity());
         assert_eq!(filtered.len(), 1);
         assert_eq!(filtered[0], URL);

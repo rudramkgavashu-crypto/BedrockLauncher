@@ -77,7 +77,10 @@ impl RecordingProgress {
     }
 
     pub fn updates(&self) -> Vec<DownloadProgress> {
-        self.updates.lock().map(|updates| updates.clone()).unwrap_or_default()
+        self.updates
+            .lock()
+            .map(|updates| updates.clone())
+            .unwrap_or_default()
     }
 
     pub fn last(&self) -> Option<DownloadProgress> {
@@ -94,6 +97,7 @@ impl ProgressSink for RecordingProgress {
 }
 
 /// One chunk of a transfer, produced by a [`ChunkSource`].
+#[derive(Debug)]
 pub struct Chunk {
     pub bytes: Vec<u8>,
     /// Total size when known.
@@ -109,6 +113,7 @@ pub trait ChunkSource {
 }
 
 /// A `ChunkSource` over an in-memory buffer.
+#[derive(Debug)]
 pub struct MemorySource {
     bytes: Vec<u8>,
     chunk_size: usize,
@@ -130,10 +135,14 @@ impl ChunkSource for MemorySource {
 
 /// In-memory chunk source of `bytes`, handing out `chunk_size` bytes at a time.
 pub fn memory_source(bytes: impl Into<Vec<u8>>, chunk_size: usize) -> MemorySource {
-    MemorySource { bytes: bytes.into(), chunk_size: chunk_size.max(1) }
+    MemorySource {
+        bytes: bytes.into(),
+        chunk_size: chunk_size.max(1),
+    }
 }
 
 /// A chunk source that fails after `ok_chunks` successful reads.
+#[derive(Debug)]
 pub struct FlakySource {
     inner: MemorySource,
     remaining_chunks: std::sync::Mutex<usize>,
@@ -141,7 +150,10 @@ pub struct FlakySource {
 
 impl FlakySource {
     pub fn new(inner: MemorySource, ok_chunks: usize) -> FlakySource {
-        FlakySource { inner, remaining_chunks: std::sync::Mutex::new(ok_chunks) }
+        FlakySource {
+            inner,
+            remaining_chunks: std::sync::Mutex::new(ok_chunks),
+        }
     }
 }
 
@@ -260,10 +272,13 @@ pub fn download(
         OpenOptions::new()
             .append(true)
             .open(&part_path)
-            .map_err(|error| Error::io(format!("could not resume {}", part_path.display()), error))?
+            .map_err(|error| {
+                Error::io(format!("could not resume {}", part_path.display()), error)
+            })?
     } else {
-        File::create(&part_path)
-            .map_err(|error| Error::io(format!("could not create {}", part_path.display()), error))?
+        File::create(&part_path).map_err(|error| {
+            Error::io(format!("could not create {}", part_path.display()), error)
+        })?
     };
 
     let mut offset = resumed_from;
@@ -296,8 +311,9 @@ pub fn download(
         if let Some(reported) = chunk.total {
             total = reported;
         }
-        file.write_all(&chunk.bytes)
-            .map_err(|error| Error::io(format!("could not write {}", part_path.display()), error))?;
+        file.write_all(&chunk.bytes).map_err(|error| {
+            Error::io(format!("could not write {}", part_path.display()), error)
+        })?;
         offset += chunk.bytes.len() as u64;
         chunks += 1;
 
@@ -384,10 +400,7 @@ pub fn copy_with_progress(
 ) -> Result<u64> {
     let mut input = File::open(source)
         .map_err(|error| Error::io(format!("could not open {}", source.display()), error))?;
-    let total = input
-        .metadata()
-        .map(|metadata| metadata.len())
-        .unwrap_or(0);
+    let total = input.metadata().map(|metadata| metadata.len()).unwrap_or(0);
     if let Some(parent) = destination.parent() {
         if !parent.as_os_str().is_empty() {
             fs::create_dir_all(parent)?;
@@ -409,9 +422,9 @@ pub fn copy_with_progress(
         if read == 0 {
             break;
         }
-        output
-            .write_all(&buffer[..read])
-            .map_err(|error| Error::io(format!("could not write {}", destination.display()), error))?;
+        output.write_all(&buffer[..read]).map_err(|error| {
+            Error::io(format!("could not write {}", destination.display()), error)
+        })?;
         done += read as u64;
         progress.update(&DownloadProgress {
             bytes_done: done,
@@ -432,7 +445,11 @@ mod tests {
 
     fn scratch(name: &str) -> PathBuf {
         let mut path = std::env::temp_dir();
-        path.push(format!("bedrocklauncher-download-{}-{}", std::process::id(), name));
+        path.push(format!(
+            "bedrocklauncher-download-{}-{}",
+            std::process::id(),
+            name
+        ));
         let _ = std::fs::remove_dir_all(&path);
         path
     }
@@ -447,7 +464,10 @@ mod tests {
         let outcome = download(&job, &source, &progress, 4, 100).unwrap();
         assert_eq!(outcome.bytes, 11);
         assert_eq!(outcome.resumed_from, 0);
-        assert_eq!(std::fs::read_to_string(root.join("a.bin")).unwrap(), "hello world");
+        assert_eq!(
+            std::fs::read_to_string(root.join("a.bin")).unwrap(),
+            "hello world"
+        );
         assert!(!job.part_path().exists());
 
         let updates = progress.updates();
@@ -474,7 +494,10 @@ mod tests {
         let source = memory_source(payload.clone(), 4);
         let outcome = download(&job, &source, &NoProgress, 4, 100).unwrap();
         assert_eq!(outcome.resumed_from, 4);
-        assert_eq!(std::fs::read_to_string(root.join("b.bin")).unwrap(), "0123456789");
+        assert_eq!(
+            std::fs::read_to_string(root.join("b.bin")).unwrap(),
+            "0123456789"
+        );
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -484,7 +507,9 @@ mod tests {
         let job = DownloadJob::new("https://example.com/c.bin", root.join("c.bin")).with_size(100);
         let source = memory_source(b"short".to_vec(), 16);
         let error = download(&job, &source, &NoProgress, 16, 100).unwrap_err();
-        assert!(error.to_string().contains("expected") || error.to_string().contains("ended after"));
+        assert!(
+            error.to_string().contains("expected") || error.to_string().contains("ended after")
+        );
         assert!(job.part_path().exists());
         let _ = std::fs::remove_dir_all(&root);
     }
@@ -508,7 +533,10 @@ mod tests {
         std::fs::create_dir_all(&root).unwrap();
         std::fs::write(&source, vec![7u8; 100]).unwrap();
         let progress = RecordingProgress::new();
-        assert_eq!(copy_with_progress(&source, &destination, &progress, 16).unwrap(), 100);
+        assert_eq!(
+            copy_with_progress(&source, &destination, &progress, 16).unwrap(),
+            100
+        );
         assert_eq!(std::fs::read(&destination).unwrap().len(), 100);
         assert_eq!(progress.last().unwrap().bytes_done, 100);
         let _ = std::fs::remove_dir_all(&root);
