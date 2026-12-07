@@ -97,9 +97,16 @@ fn app<'a>(
     let profiles = ProfileStore::load_with_selection(&paths.profiles_file(), None, None).unwrap();
     let mut versions = bedrocklauncher::launcher::VersionService::new(paths.clone());
     versions.load().unwrap();
+    // The paths above are portable, so the settings have to say so as well: `App::load` reads
+    // `PortableMode` from `<exe>/data/settings.json` and would otherwise look in `%APPDATA%`,
+    // where the state written by this test is not.
+    let settings = Settings {
+        portable_mode: true,
+        ..Settings::default()
+    };
     App::new(
         paths,
-        Settings::default(),
+        settings,
         profiles,
         versions,
         runner,
