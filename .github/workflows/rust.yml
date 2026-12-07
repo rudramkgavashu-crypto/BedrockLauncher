@@ -57,16 +57,16 @@ jobs:
 
       - name: Test
         working-directory: bedrocklauncher-rs
-        # `--no-fail-fast` runs every target, and the failure is echoed as an annotation so it is
-        # visible without downloading the (large) job log.
+        # The job log lives on blob storage which is not always reachable; every cargo failure is
+        # therefore echoed as an annotation (bounded, so a huge log cannot flood the UI).
         shell: bash
         run: |
-          set -o pipefail
-          cargo test --all-targets --release --no-fail-fast 2>&1 | tee test-output.txt
-          status=${PIPESTATUS[0]}
+          set +e
+          cargo test --all-targets --release --no-fail-fast > test-output.txt 2>&1
+          status=$?
           if [ "$status" -ne 0 ]; then
-            echo "::error::cargo test failed"
-            grep -E "^(test .* FAILED|---- .* stdout ----|thread .* panicked|assertion|error)" test-output.txt | head -40
+            echo "::error::cargo test failed with $status"
+            head -c 4000 test-output.txt | sed 's/^/::error::/'
           fi
           exit "$status"
 
@@ -109,7 +109,16 @@ jobs:
 
       - name: Clippy
         working-directory: bedrocklauncher-rs
-        run: cargo clippy --all-targets -- -D warnings
+        shell: bash
+        run: |
+          set +e
+          cargo clippy --all-targets -- -D warnings > clippy-output.txt 2>&1
+          status=$?
+          if [ "$status" -ne 0 ]; then
+            echo "::error::cargo clippy failed with $status"
+            head -c 4000 clippy-output.txt | sed 's/^/::error::/'
+          fi
+          exit "$status"
 
   # Publishing runs on version tags (v2.0.0) and can be started by hand. It reuses the binaries
   # the build matrix produced, so the release only ever contains what the tests just validated.
