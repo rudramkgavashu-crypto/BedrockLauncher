@@ -33,7 +33,24 @@ Have a look around the launcher before you download on the official website:
 The launcher core is being rewritten in Rust, with no external crate dependencies:
 - [Rust crate](./bedrocklauncher-rs/README.md)
 - [Rewrite notes](./docs/RUST_REWRITE.md)
+- [Releases](https://github.com/rudramkgavashu-crypto/BedrockLauncher/releases) - prebuilt binaries
 - Build and test: `cd bedrocklauncher-rs && cargo test`
+
+Installing a prebuilt release:
+
+```bash
+# Windows: unpack bedrocklauncher-windows-x64.zip and run bedrocklauncher.exe
+# Linux:
+chmod +x bedrocklauncher-linux-x64 && ./bedrocklauncher-linux-x64 --help
+```
+
+Building from source instead:
+
+```bash
+git clone https://github.com/rudramkgavashu-crypto/BedrockLauncher
+cd BedrockLauncher/bedrocklauncher-rs
+./install.sh ~/.local/bin      # or: cargo build --release
+```
 
 ## Credits
 It's hard to keep the credits page updated on GitHub, so visit the credits page on the official website:

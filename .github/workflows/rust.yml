@@ -6,6 +6,8 @@ on:
     paths:
       - "bedrocklauncher-rs/**"
       - ".github/workflows/rust.yml"
+    tags:
+      - "v*"
   pull_request:
     types: [opened, synchronize]
     paths:
@@ -80,7 +82,7 @@ jobs:
           path: |
             bedrocklauncher-rs/target/release/bedrocklauncher
             bedrocklauncher-rs/target/release/bedrocklauncher.exe
-          if-no-files-found: warn
+          if-no-files-found: error
 
   lint:
     name: Format and clippy
@@ -103,3 +105,63 @@ jobs:
       - name: Clippy
         working-directory: bedrocklauncher-rs
         run: cargo clippy --all-targets -- -D warnings
+
+  # Publishing runs on version tags (v2.0.0) and can be started by hand. It reuses the binaries
+  # the build matrix produced, so the release only ever contains what the tests just validated.
+  publish:
+    name: Publish GitHub release
+    needs: build-and-test
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download the built launchers
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Lay out the release archives
+        shell: bash
+        run: |
+          set -eux
+          mkdir -p out
+          # Linux: one self-contained binary.
+          if [ -f artifacts/bedrocklauncher-ubuntu-latest/bedrocklauncher ]; then
+            cp artifacts/bedrocklauncher-ubuntu-latest/bedrocklauncher out/bedrocklauncher-linux-x64
+            chmod +x out/bedrocklauncher-linux-x64
+          fi
+          # Windows: the binary, zipped the way users expect to unpack it.
+          if [ -f artifacts/bedrocklauncher-windows-latest/bedrocklauncher.exe ]; then
+            cp artifacts/bedrocklauncher-windows-latest/bedrocklauncher.exe out/bedrocklauncher.exe
+            (cd out && zip -9 bedrocklauncher-windows-x64.zip bedrocklauncher.exe)
+            rm out/bedrocklauncher.exe
+          fi
+          cp bedrocklauncher-rs/README.md out/README.md
+          cp bedrocklauncher-rs/install.sh out/install.sh
+          chmod +x out/install.sh
+          ls -l out
+
+      - name: Create or update the release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: "BedrockLauncher ${{ github.ref_name }} (Rust)"
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('v{0}', github.run_number) }}
+          generate_release_notes: true
+          body: |
+            Rust rewrite of the BedrockLauncher core.
+
+            * `bedrocklauncher-windows-x64.zip` - Windows launcher (`bedrocklauncher.exe`)
+            * `bedrocklauncher-linux-x64` - Linux binary
+            * `install.sh` - builds and installs from source (`./install.sh ~/.local/bin`)
+            * `README.md` - commands, data files and how launching works
+
+            The binaries have no dependencies beyond the OS (Windows 10+ / a recent Linux), and the
+            Windows build uses `curl` and PowerShell, which ship with Windows 10 and later.
+          files: |
+            out/bedrocklauncher-windows-x64.zip
+            out/bedrocklauncher-linux-x64
+            out/install.sh
+            out/README.md
+          fail_on_unmatched_files: false

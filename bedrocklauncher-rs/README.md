@@ -29,6 +29,16 @@ The crate only uses `std`. JSON, MD5, SHA-256, DEFLATE/ZIP reading and UTC time 
 implemented in `src/util`, which keeps the build reproducible, the review surface small, and lets
 the whole test suite run without a network or a package registry.
 
+## Install
+
+Prebuilt binaries are attached to every
+[release](https://github.com/rudramkgavashu-crypto/BedrockLauncher/releases):
+`bedrocklauncher-windows-x64.zip` (unpack and run `bedrocklauncher.exe`) and
+`bedrocklauncher-linux-x64`.
+
+From source, `./install.sh [destination]` builds and installs the binary (default
+`~/.local/bin`); it only needs a Rust toolchain, nothing is downloaded.
+
 ## Build and test
 
 ```bash
