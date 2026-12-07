@@ -138,6 +138,10 @@ jobs:
       contents: write
 
     steps:
+      # The checkout is only needed for README.md and install.sh, which ship as release assets.
+      - name: Checkout code
+        uses: actions/checkout@v4
+
       - name: Download the built launchers
         uses: actions/download-artifact@v4
         with:
@@ -156,8 +160,12 @@ jobs:
           # Windows: the binary, zipped the way users expect to unpack it.
           if [ -f artifacts/bedrocklauncher-windows-latest/bedrocklauncher.exe ]; then
             cp artifacts/bedrocklauncher-windows-latest/bedrocklauncher.exe out/bedrocklauncher.exe
+            rm -f out/bedrocklauncher-windows-x64.zip
             (cd out && zip -9 bedrocklauncher-windows-x64.zip bedrocklauncher.exe)
             rm out/bedrocklauncher.exe
+          else
+            echo "::error::the windows artifact is missing, refusing to publish a partial release"
+            exit 1
           fi
           cp bedrocklauncher-rs/README.md out/README.md
           cp bedrocklauncher-rs/install.sh out/install.sh
