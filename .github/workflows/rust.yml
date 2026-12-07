@@ -186,6 +186,9 @@ jobs:
           body: |
             Rust rewrite of the BedrockLauncher core.
 
+            Double-clicking `bedrocklauncher.exe` opens an interactive window: type `help`, `list`,
+            `install <version>`, `launch`, `status`, ... and `exit` to close it.
+
             * `bedrocklauncher-windows-x64.zip` - Windows launcher (`bedrocklauncher.exe`)
             * `bedrocklauncher-linux-x64` - Linux binary
             * `install.sh` - builds and installs from source (`./install.sh ~/.local/bin`)

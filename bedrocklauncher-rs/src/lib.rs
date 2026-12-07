@@ -42,7 +42,7 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// Product name used in window titles and messages.
 pub const PRODUCT_NAME: &str = "BedrockLauncher";
 
-/// One-line identification, e.g. `BedrockLauncher 2.0.0 (rust)`.
+/// One-line identification, e.g. `BedrockLauncher 2.0.1 (rust)`.
 pub fn version_line() -> String {
     format!("{PRODUCT_NAME} {VERSION} (rust)")
 }
