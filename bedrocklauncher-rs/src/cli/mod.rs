@@ -6,6 +6,7 @@
 //! and the binary only has to forward the text to stdout/stderr.
 
 pub mod commands;
+pub mod session;
 
 pub use commands::run;
 
@@ -64,6 +65,9 @@ pub struct CommandOutput {
     pub stdout: Vec<String>,
     pub stderr: Vec<String>,
     pub code: i32,
+    /// Set by `exit`, so a session can tell "the user asked to quit" apart from an ordinary
+    /// command result.
+    pub finished: bool,
 }
 
 impl CommandOutput {
@@ -82,6 +86,13 @@ impl CommandOutput {
         self
     }
 
+    /// Marks the session as finished (`exit`/`quit`); nothing is printed for it.
+    pub fn finish(mut self) -> CommandOutput {
+        self.finished = true;
+        self.code = 0;
+        self
+    }
+
     pub fn text(&self) -> String {
         self.stdout.join("\n")
     }
@@ -96,12 +107,16 @@ pub fn help_text() -> String {
     let mut text = String::new();
     text.push_str(&format!("{}\n\n", crate::version_line()));
     text.push_str(
-        "Usage:\n  bedrocklauncher [options] [command]\n\n\
+        "Usage:\n  bedrocklauncher [options] [command]\n\
+         \n\
+         Started without a command (for example by double-clicking the .exe) the launcher opens\n\
+         an interactive session and keeps the window open. Type a command there, or 'exit'.\n\
+         \n\
          Options:\n\
            --help                 Show this help\n\
            --version              Print the launcher version\n\
            --console              Also print diagnostics to stderr\n\
-           --nowindow             Do not open the launcher window\n\
+           --nowindow             Do not open the interactive window (print and exit)\n\
            --data <dir>           Use <dir> as the data folder for this run\n\
            --portable             Keep the data folder next to the executable\n\
            --offline              Do not contact the network\n\

@@ -84,6 +84,11 @@ jobs:
           ./target/release/bedrocklauncher --help
           ./target/release/bedrocklauncher --data target/smoke status
           ./target/release/bedrocklauncher --data target/smoke paths
+          # Double-clicking the artifact passes no arguments at all. With a pipe on stdin the
+          # launcher must not wait for input, and it must never panic on the way out.
+          ./target/release/bedrocklauncher </dev/null
+          # With a terminal on stdin it opens the session instead; 'exit' must end it cleanly.
+          printf 'status\nexit\n' | ./target/release/bedrocklauncher --data target/smoke
 
       - name: Upload binary
         uses: actions/upload-artifact@v4

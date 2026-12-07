@@ -44,6 +44,9 @@ Installing a prebuilt release:
 chmod +x bedrocklauncher-linux-x64 && ./bedrocklauncher-linux-x64 --help
 ```
 
+Double-clicking `bedrocklauncher.exe` opens an interactive window (type `help`, `status`,
+`list`, ... and `exit` to close it); every command in the crate README also works there.
+
 Building from source instead:
 
 ```bash

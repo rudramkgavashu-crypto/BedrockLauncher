@@ -74,6 +74,22 @@ The binary is a console application: it prints its result and exits with `0` (su
 (failure), `2` for a bad command line. Run it from a shortcut with `--nowindow --launch ...` to
 start a game without typing anything.
 
+Started **without** a command (double-clicking `bedrocklauncher.exe`, or running it from a terminal
+with nothing else on the line) the launcher opens an interactive session instead of exiting, so the
+window stays open:
+
+```
+bedrocklauncher> status
+BedrockLauncher 2.0.0 (rust)
+Data folder:   C:\Users\you\AppData\Roaming\.minecraft_bedrock
+...
+bedrocklauncher> exit
+```
+
+Every command above works there, `help` prints the usage text, `exit`/`quit` (or Ctrl+Z then
+Enter) closes the window. Pass `--nowindow` to keep the old print-and-exit behaviour, which is what
+a script or a pipe gets anyway.
+
 ## Installing a build
 
 * **GDK builds** (1.21.120 and newer) carry their exact package in the catalogue, so

@@ -3,6 +3,7 @@
 //! Parses the command line, installs a network transport and runs the requested command. All of
 //! the actual behaviour lives in the library so it can be tested without a process.
 
+use std::io::{IsTerminal, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
@@ -146,7 +147,7 @@ fn main() -> ExitCode {
 
     if cli.startup.help {
         println!("{}", cli::help_text());
-        return ExitCode::SUCCESS;
+        return stay_if_double_clicked();
     }
 
     let executable_dir = std::env::current_exe()
@@ -157,6 +158,27 @@ fn main() -> ExitCode {
     let runner = SystemRunner::new();
     let transport = CurlTransport;
     let context = cli::commands::Context::new(&executable_dir, &runner, Some(&transport));
+
+    // Without a command the launcher was most likely double-clicked in Explorer. Windows then
+    // opens a console window that closes as soon as the process exits, so the two lines below
+    // would flash past. Opening a session keeps the window alive and usable.
+    if interactive_requested(&cli) {
+        let installed = install_interrupt_ignore();
+        let code = match cli::session::run_interactive(
+            &context,
+            std::io::stdin().lock(),
+            std::io::stdout(),
+        ) {
+            Ok(code) => code,
+            Err(error) => {
+                eprintln!("error: could not read the command line: {error}");
+                1
+            }
+        };
+        restore_interrupt(installed);
+        return exit_code(code);
+    }
+
     let output = cli::run(&cli, &context);
 
     for line in &output.stdout {
@@ -166,9 +188,81 @@ fn main() -> ExitCode {
         eprintln!("error: {line}");
     }
 
-    if output.code == 0 {
+    exit_code(output.code)
+}
+
+/// A non-zero result has always meant exit code 1 for this launcher.
+fn exit_code(code: i32) -> ExitCode {
+    if code == 0 {
         ExitCode::SUCCESS
     } else {
         ExitCode::from(1)
     }
 }
+
+/// True when no sub-command was given, so there is nothing for the window to print and close on.
+fn interactive_requested(cli: &Cli) -> bool {
+    cli.command.is_none()
+        && cli.startup.launch.is_none()
+        && !cli.startup.no_window
+        && std::io::stdin().is_terminal()
+}
+
+/// Reads confirmation for `--help` on a double-click; a pipe keeps the old behaviour.
+fn stay_if_double_clicked() -> ExitCode {
+    if std::io::stdin().is_terminal() {
+        pause();
+    }
+    ExitCode::SUCCESS
+}
+
+/// Waits for Enter so the window does not vanish while the user is reading.
+fn pause() {
+    print!("\nPress Enter to close this window... ");
+    let _ = std::io::stdout().flush();
+    let mut line = String::new();
+    let _ = std::io::stdin().read_line(&mut line);
+}
+
+/// Ctrl+C in an interactive session should close the window quietly instead of tripping the
+/// default handler, which would print an error and exit before we can say goodbye.
+#[cfg(windows)]
+fn install_interrupt_ignore() -> bool {
+    // WINAPI: TRUE as BOOL, CTRL_C_EVENT as DWORD.
+    unsafe { SetConsoleCtrlHandler(Some(ignore_ctrl_c), 1) != 0 }
+}
+
+#[cfg(windows)]
+unsafe extern "system" fn ignore_ctrl_c(event: u32) -> i32 {
+    if event == 0 {
+        // CTRL_C_EVENT (0) and CTRL_BREAK_EVENT (1) both arrive here on a console.
+        return 1;
+    }
+    0
+}
+
+#[cfg(windows)]
+#[link(name = "kernel32")]
+extern "system" {
+    fn SetConsoleCtrlHandler(
+        handler: Option<unsafe extern "system" fn(u32) -> i32>,
+        add: i32,
+    ) -> i32;
+}
+
+#[cfg(not(windows))]
+fn install_interrupt_ignore() -> bool {
+    false
+}
+
+#[cfg(windows)]
+fn restore_interrupt(installed: bool) {
+    if installed {
+        unsafe {
+            SetConsoleCtrlHandler(Some(ignore_ctrl_c), 0);
+        }
+    }
+}
+
+#[cfg(not(windows))]
+fn restore_interrupt(_installed: bool) {}
