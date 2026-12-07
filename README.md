@@ -29,6 +29,12 @@ You can compile the launcher yourself to prototype, iterate, or just enjoy the c
 Have a look around the launcher before you download on the official website:
 - [Screenshots](https://bedrocklauncher.github.io)
 
+## Rust rewrite
+The launcher core is being rewritten in Rust, with no external crate dependencies:
+- [Rust crate](./bedrocklauncher-rs/README.md)
+- [Rewrite notes](./docs/RUST_REWRITE.md)
+- Build and test: `cd bedrocklauncher-rs && cargo test`
+
 ## Credits
 It's hard to keep the credits page updated on GitHub, so visit the credits page on the official website:
 - [Credits page](https://bedrocklauncher.github.io/credits)

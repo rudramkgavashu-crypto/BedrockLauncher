@@ -1,0 +1,107 @@
+name: Rust Launcher
+
+on:
+  push:
+    branches: ["*"]
+    paths:
+      - "bedrocklauncher-rs/**"
+      - ".github/workflows/rust.yml"
+  pull_request:
+    types: [opened, synchronize]
+    paths:
+      - "bedrocklauncher-rs/**"
+      - ".github/workflows/rust.yml"
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+  # The crate has no dependencies, so nothing may be fetched from a registry.
+  CARGO_NET_OFFLINE: "true"
+  RUSTFLAGS: "-D warnings"
+
+jobs:
+  build-and-test:
+    name: Build and test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Toolchain versions
+        run: |
+          rustc --version
+          cargo --version
+
+      - name: Dependency guard
+        shell: bash
+        working-directory: bedrocklauncher-rs
+        run: |
+          python3 - <<'EOF'
+          import re, sys
+          text = open("Cargo.toml", encoding="utf-8").read()
+          section = re.search(r"^\[dependencies\](.*?)(?=^\[|\Z)", text, re.S | re.M)
+          body = section.group(1) if section else ""
+          entries = [line for line in body.splitlines() if re.match(r"^[A-Za-z0-9_-]+\s*=", line)]
+          if entries:
+              print("::error::bedrocklauncher-rs must stay dependency free, found:", entries)
+              sys.exit(1)
+          print("no dependencies declared")
+          EOF
+
+      - name: Build
+        working-directory: bedrocklauncher-rs
+        run: cargo build --all-targets --release
+
+      - name: Test
+        working-directory: bedrocklauncher-rs
+        run: cargo test --all-targets --release
+
+      - name: Smoke test the binary
+        working-directory: bedrocklauncher-rs
+        shell: bash
+        run: |
+          set -eux
+          ./target/release/bedrocklauncher --version
+          ./target/release/bedrocklauncher --help
+          ./target/release/bedrocklauncher --data target/smoke status
+          ./target/release/bedrocklauncher --data target/smoke paths
+
+      - name: Upload binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: bedrocklauncher-${{ matrix.os }}
+          path: |
+            bedrocklauncher-rs/target/release/bedrocklauncher
+            bedrocklauncher-rs/target/release/bedrocklauncher.exe
+          if-no-files-found: warn
+
+  lint:
+    name: Format and clippy
+    runs-on: ubuntu-latest
+    # Lint findings are reported but do not block the build job above.
+    continue-on-error: true
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Format check
+        working-directory: bedrocklauncher-rs
+        run: cargo fmt --all -- --check
+
+      - name: Clippy
+        working-directory: bedrocklauncher-rs
+        run: cargo clippy --all-targets

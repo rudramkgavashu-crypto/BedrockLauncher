@@ -1,0 +1,90 @@
+# BedrockLauncher (Rust)
+
+The Rust rewrite of the launcher core. It reads and writes the same files as the C# launcher
+(`settings.json`, `user_profile.json`, `winstore_versions.json`, `gdk_versions.json`,
+`gdk_links_versions.json`, `metadata.json`), so an existing installation keeps working.
+
+```
+bedrocklauncher-rs/
+├── src/
+│   ├── app.rs            Application runtime (settings + profiles + catalogues + launch pipeline)
+│   ├── cli/              Command line front end
+│   ├── config/           Data folders and settings.json
+│   ├── error.rs          One error type with a stable category
+│   ├── launcher/         Catalogue refresh, resumable downloads, install/uninstall
+│   ├── log.rs            Levelled logger
+│   ├── model/            Versions, GDK identities, installations, profiles, catalogues
+│   ├── net/              HTTP transport trait, remote sources, offline cache
+│   ├── system/           Child processes, Windows package deployment, protocol activation
+│   └── util/             JSON, MD5/SHA-256, UTC timestamps, file and text helpers
+├── Cargo.toml
+└── README.md
+```
+
+## No external dependencies
+
+The crate only uses `std`. JSON, MD5, SHA-256 and UTC time formatting are implemented in
+`src/util`, which keeps the build reproducible, the review surface small, and lets the whole test
+suite run without a network or a package registry.
+
+## Build and test
+
+```bash
+cd bedrocklauncher-rs
+cargo build --release
+cargo test
+cargo run -- --help
+```
+
+## Commands
+
+```
+bedrocklauncher list [--releases|--betas|--previews]   List known versions
+bedrocklauncher install <version>                      Install a version
+bedrocklauncher launch [<profile> <installation>]      Launch the game
+bedrocklauncher profiles                               Show profiles and installations
+bedrocklauncher status                                 Short overview
+bedrocklauncher refresh                                Refresh the GDK catalogue
+bedrocklauncher cache [--clear]                        Inspect or clear the download cache
+bedrocklauncher paths                                  Print the folders in use
+```
+
+Start-up switches from the original launcher are still accepted: `--console`, `--nowindow`,
+`--editor`, `--launch <profile> <installation>`, `--closeOnLaunch`, `--keepOpenOnLaunch`.
+
+## How launching works
+
+1. The installation is resolved against the current catalogue (`latest_release` and
+   `latest_preview` always follow the newest build of their channel).
+2. The version folder must contain playable files. UWP builds need `Minecraft.Windows.exe` plus
+   `AppxManifest.xml` or `MicrosoftGame.Config`; GDK builds need the exact `.msixvc` package or a
+   `metadata.json` record that documents the required package.
+3. UWP builds are registered with Windows (`Add-AppxPackage -Register`), then the game is started
+   through its protocol (`minecraft:` or `minecraft-preview:`, or `minecraft://creator/?Editor=true`
+   for Creator Tools).
+4. The play timestamp and selection are written back to the profile file and settings.
+
+GDK builds are installed by Windows (Gaming Services) from a package whose *file name* is its
+identity (`Name_Version_Architecture__PublisherId.msixvc`). The launcher only accepts a resource
+when that identity matches the requirement recorded in the catalogue, and it verifies the
+installed identity before writing `metadata.json`.
+
+## Data
+
+| File | Purpose |
+| --- | --- |
+| `data/settings.json` (next to the executable) | User preferences |
+| `<data>/user_profile.json` | Profiles and installations |
+| `<data>/winstore_versions.json` | UWP builds from the Store catalogue |
+| `<data>/gdk_versions.json` | GDK builds with their required package |
+| `<data>/gdk_links_versions.json` | Last downloaded GDK link document |
+| `<data>/versions/<version>/` | Extracted UWP build, or the downloaded `.msixvc` |
+| `<data>/installations/<profile>/<installation>/` | Per-installation game data |
+| `<data>/cache/` | Remote documents (patch notes, news, GDK links) |
+
+`<data>` is `%APPDATA%\.minecraft_bedrock` unless `PortableMode` is enabled (then it is `data/`
+next to the executable) or `FixedDirectory` is set.
+
+## License
+
+GPL-3.0-or-later, like the rest of the repository.
