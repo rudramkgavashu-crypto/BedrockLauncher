@@ -144,21 +144,17 @@ impl Profile {
             self.installations.push(Installation::latest_preview());
             changed = true;
         }
+        // The synthetic entries always describe the channel their uuid names. A stale enum value
+        // (the C# launcher wrote `None` for "Latest Preview") is repaired here.
         for installation in &mut self.installations {
-            match installation.version_uuid.as_str() {
-                crate::model::LATEST_RELEASE_UUID => {
-                    if installation.versioning_mode != crate::model::VersioningMode::LatestRelease {
-                        installation.versioning_mode = crate::model::VersioningMode::LatestRelease;
-                        changed = true;
-                    }
-                }
-                crate::model::LATEST_PREVIEW_UUID => {
-                    if installation.versioning_mode != crate::model::VersioningMode::LatestPreview {
-                        installation.versioning_mode = crate::model::VersioningMode::LatestPreview;
-                        changed = true;
-                    }
-                }
-                _ => {}
+            let wanted = match installation.version_uuid.as_str() {
+                crate::model::LATEST_RELEASE_UUID => crate::model::VersioningMode::LatestRelease,
+                crate::model::LATEST_PREVIEW_UUID => crate::model::VersioningMode::LatestPreview,
+                _ => continue,
+            };
+            if installation.versioning_mode != wanted {
+                installation.versioning_mode = wanted;
+                changed = true;
             }
         }
         changed

@@ -66,7 +66,12 @@ jobs:
           status=$?
           if [ "$status" -ne 0 ]; then
             echo "::error::cargo test failed with $status"
-            head -c 4000 test-output.txt | sed 's/^/::error::/'
+            # The job log is not always readable, so the interesting lines are annotated directly.
+            # Only failures are echoed; successes would push the useful lines past the UI limit.
+            grep -aE "^(failures:|error:|---- )|panicked at|^test .* FAILED|thread '[^']*' panicked" \
+              test-output.txt | head -n 40 | cut -c1-900 | sed 's/^/::error::/'
+            echo "::error::last lines of the test output"
+            tail -n 25 test-output.txt | cut -c1-900 | sed 's/^/::error::/'
           fi
           exit "$status"
 
@@ -116,7 +121,9 @@ jobs:
           status=$?
           if [ "$status" -ne 0 ]; then
             echo "::error::cargo clippy failed with $status"
-            head -c 4000 clippy-output.txt | sed 's/^/::error::/'
+            grep -aE "^(error|warning)(\[|:)" clippy-output.txt | head -n 40 | cut -c1-900 | sed 's/^/::error::/'
+            echo "::error::last lines of the clippy output"
+            tail -n 25 clippy-output.txt | cut -c1-900 | sed 's/^/::error::/'
           fi
           exit "$status"
 
